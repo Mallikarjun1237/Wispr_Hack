@@ -1,0 +1,241 @@
+"""DemandEcho API: structured demand memory and guarded outbound voice calls."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import urllib.error
+import urllib.request
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+load_dotenv()
+DB_PATH = Path(os.getenv("DATABASE_PATH", "./demand_echo.db"))
+app = FastAPI(title="DemandEcho", version="0.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:4177", "http://127.0.0.1:4177", "http://localhost:4178", "http://127.0.0.1:4178", "http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+
+CALL_RESULTS_PATH = Path(os.getenv("CALL_RESULTS_PATH", "./data/sarvam_call_results.json"))
+
+
+@contextmanager
+def db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS demand_signals (
+          id INTEGER PRIMARY KEY, product TEXT NOT NULL, people INTEGER NOT NULL,
+          requested_quantity TEXT, preference TEXT, location TEXT,
+          captured_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'counter'
+        );
+        CREATE TABLE IF NOT EXISTS carts (
+          id TEXT PRIMARY KEY, customer_name TEXT NOT NULL, phone TEXT NOT NULL,
+          opted_in INTEGER NOT NULL DEFAULT 0, product TEXT NOT NULL,
+          price INTEGER NOT NULL, details TEXT NOT NULL, alternatives TEXT NOT NULL,
+          approved_offer TEXT, status TEXT NOT NULL DEFAULT 'abandoned'
+        );
+        CREATE TABLE IF NOT EXISTS calls (
+          id INTEGER PRIMARY KEY, cart_id TEXT NOT NULL, provider_call_id TEXT,
+          status TEXT NOT NULL, created_at TEXT NOT NULL, outcome TEXT
+        );
+        """)
+        c.execute("INSERT OR IGNORE INTO carts VALUES (?,?,?,?,?,?,?,?,?,?)", (
+          "demo-1042", "Priya (demo)", "", 0,
+          "Indigo cotton kurta · Size M", 1499,
+          "100% cotton; Indigo; Size M", json.dumps([
+            {"name":"Olive cotton kurta · Size M","price":1399,"details":"100% cotton"},
+            {"name":"Indigo linen blend · Size M","price":1799,"details":"Lighter linen blend"}
+          ]), "DEMO10: 10% off, ₹150 discount", "abandoned"))
+
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
+
+class DemandIn(BaseModel):
+    utterance: str = Field(min_length=3, max_length=3000)
+    location: Optional[str] = Field(default=None, max_length=120)
+    product: Optional[str] = Field(default=None, max_length=160)
+    people: int = Field(default=1, ge=1, le=500)
+    quantity: Optional[str] = Field(default=None, max_length=80)
+    preference: Optional[str] = Field(default=None, max_length=200)
+
+
+class ConsentIn(BaseModel):
+    recipient_confirmed_opt_in: bool
+    merchant_authorized: bool
+
+
+class ConsentRecordIn(BaseModel):
+    recipient_confirmed_opt_in: bool
+
+
+class CartPhoneIn(BaseModel):
+    phone_e164: str = Field(min_length=9, max_length=16)
+
+
+def extract_signal(text: str):
+    """Deterministic fallback for demo capture; only structured fields persist."""
+    number_words={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10}
+    m = re.search(r"\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:customers?|people|shoppers?)\b", text, re.I)
+    people = max(1, min(500, int(m.group(1)) if m and m.group(1).isdigit() else number_words.get(m.group(1).lower(),1) if m else 1))
+    q = re.search(r"\b(\d+(?:\.\d+)?)\s*(kg|g|litres?|liters?|l|ml|packs?|pieces?|bottles?)\b", text, re.I)
+    quantity = f"{q.group(1)} {q.group(2)}" if q else None
+    loc = re.search(r"\b(?:near|at|by)\s+([^,;.!?]{2,80})", text, re.I)
+    pref = next((x for x in ["budget/price", "brand", "quality", "color/size"] if re.search({"budget/price":r"cheap|price|cost|budget|₹", "brand":r"brand|instead of|rather", "quality":r"quality|fresh|organic", "color/size":r"colou?r|size|design"}[x], text, re.I)), None)
+    product_match=re.search(r"\b(?:asked for|wanted|looking for|requested|need|needed)\s+(.+?)(?=\s+(?:but|however|because|near|at|by|they|we\s+(?:were|ran|didn't))|[,;.!?]|$)",text,re.I)
+    product=product_match.group(1).strip() if product_match else text.strip()[:160]
+    product=re.sub(r"\b\d+(?:\.\d+)?\s*(?:kg|g|litres?|liters?|l|ml|packs?|pieces?|bottles?)\b", "", product, flags=re.I).strip(" -,") or text.strip()[:160]
+    return people, quantity, (loc.group(1).strip() if loc else None), pref, product
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "outbound_calls_enabled": os.getenv("ENABLE_OUTBOUND_CALLS", "false").lower() == "true", "realtime_configured": bool(os.getenv("OPENAI_API_KEY") and os.getenv("SIP_PROVIDER_URL"))}
+
+
+@app.post("/api/sarvam/webhook")
+def sarvam_webhook(payload: dict):
+    """Persist one Sarvam call-attempt callback as a timestamped JSON record."""
+    result = payload.get("output_agent_variables") or {}
+    record = {
+        "received_at": datetime.now(timezone.utc).isoformat(),
+        "user_identifier": payload.get("user_identifier"),
+        "user_phone_number": payload.get("user_phone_number"),
+        "connectivity_status": payload.get("connectivity_status"),
+        "sale_status": result.get("sale_status"),
+        "call_summary": result.get("call_summary"),
+        "callback_requested": result.get("callback_requested"),
+        "grievance_note": result.get("grievance_note"),
+        "interaction_id": payload.get("interaction_id"),
+        "recording_url": payload.get("recording_url"),
+        "duration": payload.get("duration"),
+        "raw_payload": payload,
+    }
+    CALL_RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    records = []
+    if CALL_RESULTS_PATH.exists():
+        try:
+            records = json.loads(CALL_RESULTS_PATH.read_text(encoding="utf-8"))
+            if not isinstance(records, list):
+                records = []
+        except (json.JSONDecodeError, OSError):
+            records = []
+    records.append(record)
+    CALL_RESULTS_PATH.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True, "stored": True, "records": len(records)}
+
+
+@app.post("/api/demand")
+def capture_demand(data: DemandIn):
+    people, qty, location, preference, extracted_product = extract_signal(data.utterance)
+    product = data.product or extracted_product
+    record = (product, data.people if data.people != 1 else people, data.quantity or qty, data.preference or preference, data.location or location, datetime.now(timezone.utc).isoformat())
+    with db() as c:
+        cur = c.execute("INSERT INTO demand_signals(product,people,requested_quantity,preference,location,captured_at) VALUES(?,?,?,?,?,?)", record)
+        signal_id = cur.lastrowid
+    return {"id": signal_id, "product":record[0], "people":record[1], "quantity":record[2], "preference":record[3], "location":record[4], "captured_at":record[5], "raw_utterance_saved":False}
+
+
+@app.get("/api/demand/summary")
+def demand_summary():
+    with db() as c:
+        rows=c.execute("SELECT product,SUM(people) people,MAX(captured_at) last_seen,MAX(preference) preference FROM demand_signals GROUP BY product ORDER BY people DESC").fetchall()
+        count=c.execute("SELECT COALESCE(SUM(people),0) FROM demand_signals").fetchone()[0]
+        recent=c.execute("SELECT id,product,people,requested_quantity,preference,location,captured_at FROM demand_signals ORDER BY id DESC LIMIT 30").fetchall()
+    return {"people":count,"products":[dict(r) for r in rows],"signals":[dict(r) for r in recent]}
+
+
+@app.get("/api/carts")
+def carts():
+    with db() as c: rows=c.execute("SELECT * FROM carts ORDER BY status,id").fetchall()
+    return [{**dict(r),"opted_in":bool(r["opted_in"]),"alternatives":json.loads(r["alternatives"])} for r in rows]
+
+
+@app.post("/api/carts/{cart_id}/consent")
+def record_cart_consent(cart_id: str, consent: ConsentRecordIn):
+    with db() as c:
+        row=c.execute("SELECT id,phone FROM carts WHERE id=?",(cart_id,)).fetchone()
+        if not row: raise HTTPException(404,"Cart not found.")
+        if consent.recipient_confirmed_opt_in and not re.fullmatch(r"\+[1-9]\d{7,14}",row["phone"] or ""):
+            raise HTTPException(400,"Store a valid E.164 customer phone number before recording call consent.")
+        c.execute("UPDATE carts SET opted_in=? WHERE id=?",(int(consent.recipient_confirmed_opt_in),cart_id))
+    return {"cart_id":cart_id,"opted_in":consent.recipient_confirmed_opt_in}
+
+
+@app.put("/api/carts/{cart_id}/phone")
+def update_cart_phone(cart_id: str, data: CartPhoneIn):
+    if not re.fullmatch(r"\+[1-9]\d{7,14}",data.phone_e164):
+        raise HTTPException(400,"Enter the customer number in E.164 format, e.g. +9198XXXXXXXX.")
+    with db() as c:
+        cur=c.execute("UPDATE carts SET phone=?,opted_in=0 WHERE id=?",(data.phone_e164,cart_id))
+        if cur.rowcount==0: raise HTTPException(404,"Cart not found.")
+    return {"cart_id":cart_id,"phone_saved":True,"opted_in":False}
+
+
+@app.post("/api/calls/{cart_id}")
+def start_outbound_call(cart_id: str, consent: ConsentIn):
+    if not consent.recipient_confirmed_opt_in or not consent.merchant_authorized:
+        raise HTTPException(403,"A confirmed customer opt-in and merchant authorization are required.")
+    with db() as c: row=c.execute("SELECT * FROM carts WHERE id=?",(cart_id,)).fetchone()
+    if not row: raise HTTPException(404,"Cart not found.")
+    if not row["opted_in"]: raise HTTPException(403,"This cart has no stored customer opt-in.")
+    if not re.fullmatch(r"\+[1-9]\d{7,14}",row["phone"] or ""):
+        raise HTTPException(400,"This cart has no valid customer phone number.")
+    if os.getenv("ENABLE_OUTBOUND_CALLS", "false").lower() != "true":
+        raise HTTPException(503,"Outbound calling is disabled. Configure and explicitly enable a SIP provider first.")
+    required=["OPENAI_API_KEY","SIP_PROVIDER_URL","SIP_CALLER_NUMBER"]
+    missing=[k for k in required if not os.getenv(k)]
+    if missing: raise HTTPException(503,"Calling is not configured: "+", ".join(missing))
+    alternatives=json.loads(row["alternatives"])
+    instructions=(
+      "You are a natural, concise sales-support agent calling on behalf of a shop. "
+      "Identify yourself honestly as an AI assistant. Open by asking whether this is a good time. "
+      "If busy, apologize, offer to end immediately, and do not continue selling. "
+      "Ask in the customer's own words what held them back; follow their meaning, not a fixed script. "
+      "Use only these facts: cart item="+row["product"]+"; price=INR "+str(row["price"])+"; details="+row["details"]+
+      "; approved offer="+str(row["approved_offer"])+"; alternatives="+json.dumps(alternatives,ensure_ascii=False)+". "
+      "Never invent stock, discounts, bank/EMI terms, quality claims, or delivery promises. "
+      "If the customer declines, thank them and end. Never place an order in this call; provide a checkout link or request a separate explicit confirmation. "
+      "Let the customer interrupt. Stop speaking immediately when interrupted."
+    )
+    payload={"session":{"type":"live","model":os.getenv("OPENAI_LIVE_MODEL","gpt-live-1"),"instructions":instructions,"audio":{"output":{"voice":"marin"}}},"transport":{"type":"sip","destination":row["phone"],"trunk":{"provider_url":os.environ["SIP_PROVIDER_URL"],"caller_number":os.environ["SIP_CALLER_NUMBER"]}}}
+    auth=os.getenv("SIP_USERNAME"); password=os.getenv("SIP_PASSWORD")
+    if auth and password: payload["transport"]["trunk"]["auth"]={"type":"digest","username":auth,"password":password}
+    req=urllib.request.Request("https://api.openai.com/v1/live/sessions",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"],"Content-Type":"application/json"},method="POST")
+    try:
+        with urllib.request.urlopen(req,timeout=20) as response: result=json.loads(response.read())
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502,"Voice provider rejected the call setup.") from e
+    except Exception as e:
+        raise HTTPException(502,"Could not create the outbound call session.") from e
+    call_id=result.get("session",{}).get("id")
+    if not call_id: raise HTTPException(502,"Voice provider did not return a call session.")
+    with db() as c: c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at) VALUES(?,?,?,?)",(cart_id,call_id,"created",datetime.now(timezone.utc).isoformat()))
+    return {"call_id":call_id,"status":"created","note":"Provider created the call session. Track transport.ringing/answered/failed through the provider sideband."}
+
+
+@app.get("/api/calls")
+def call_history():
+    with db() as c: return [dict(r) for r in c.execute("SELECT * FROM calls ORDER BY id DESC LIMIT 50").fetchall()]
