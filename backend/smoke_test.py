@@ -5,7 +5,7 @@ import tempfile
 temp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_PATH"] = os.path.join(temp.name, "smoke.db")
 from fastapi import HTTPException
-from app import startup, health, DemandIn, capture_demand, demand_summary, carts, ConsentIn, start_outbound_call
+from app import startup, health, DemandIn, CartCreateIn, capture_demand, create_cart, demand_summary, carts, ConsentIn, start_outbound_call, sarvam_results
 
 startup()
 assert health()["ok"]
@@ -13,6 +13,8 @@ body = capture_demand(DemandIn(utterance="Three customers asked for sunflower oi
 assert body["people"] == 3 and body["raw_utterance_saved"] is False, body
 summary = demand_summary()
 assert summary["people"] == 3 and summary["products"][0]["product"], summary
+saved = create_cart(CartCreateIn(customer_name="Demo Customer", phone_e164="+919876543210", product_name="Demo shirt", cart_value=1200))
+assert saved["created"] and saved["opted_in"] is False, saved
 cart = carts()[0]
 assert cart["opted_in"] is False
 try:
@@ -20,5 +22,6 @@ try:
     raise AssertionError("Call guard did not block the non-consented demo cart")
 except HTTPException as exc:
     assert exc.status_code == 403, exc.detail
-print("Smoke test passed: demand capture, summary, and no-consent call guard. No call was placed.")
+assert sarvam_results()["results"] == []
+print("Smoke test passed: demand capture, cart entry, result feed, and no-consent call guard. No call or Sarvam request was made.")
 temp.cleanup()

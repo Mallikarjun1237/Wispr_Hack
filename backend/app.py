@@ -7,6 +7,7 @@ import re
 import sqlite3
 import urllib.error
 import urllib.request
+from uuid import uuid4
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 load_dotenv()
 DB_PATH = Path(os.getenv("DATABASE_PATH", "./demand_echo.db"))
 app = FastAPI(title="DemandEcho", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:4177", "http://127.0.0.1:4177", "http://localhost:4178", "http://127.0.0.1:4178", "http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 CALL_RESULTS_PATH = Path(os.getenv("CALL_RESULTS_PATH", "./data/sarvam_call_results.json"))
 
@@ -52,14 +53,17 @@ def init_db():
           id TEXT PRIMARY KEY, customer_name TEXT NOT NULL, phone TEXT NOT NULL,
           opted_in INTEGER NOT NULL DEFAULT 0, product TEXT NOT NULL,
           price INTEGER NOT NULL, details TEXT NOT NULL, alternatives TEXT NOT NULL,
-          approved_offer TEXT, status TEXT NOT NULL DEFAULT 'abandoned'
+          approved_offer TEXT, status TEXT NOT NULL DEFAULT 'abandoned', past_purchases TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS calls (
           id INTEGER PRIMARY KEY, cart_id TEXT NOT NULL, provider_call_id TEXT,
           status TEXT NOT NULL, created_at TEXT NOT NULL, outcome TEXT
         );
         """)
-        c.execute("INSERT OR IGNORE INTO carts VALUES (?,?,?,?,?,?,?,?,?,?)", (
+        columns = {row[1] for row in c.execute("PRAGMA table_info(carts)")}
+        if "past_purchases" not in columns:
+            c.execute("ALTER TABLE carts ADD COLUMN past_purchases TEXT NOT NULL DEFAULT ''")
+        c.execute("INSERT OR IGNORE INTO carts (id,customer_name,phone,opted_in,product,price,details,alternatives,approved_offer,status) VALUES (?,?,?,?,?,?,?,?,?,?)", (
           "demo-1042", "Priya (demo)", "", 0,
           "Indigo cotton kurta · Size M", 1499,
           "100% cotton; Indigo; Size M", json.dumps([
@@ -93,6 +97,16 @@ class ConsentRecordIn(BaseModel):
 
 class CartPhoneIn(BaseModel):
     phone_e164: str = Field(min_length=9, max_length=16)
+
+
+class CartCreateIn(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=100)
+    phone_e164: str = Field(min_length=9, max_length=16)
+    product_name: str = Field(min_length=1, max_length=160)
+    cart_value: int = Field(ge=0, le=100000000)
+    details: str = Field(default="", max_length=500)
+    discount_offer: str = Field(default="", max_length=200)
+    past_purchases: str = Field(default="", max_length=300)
 
 
 def extract_signal(text: str):
@@ -174,6 +188,34 @@ def carts():
     return [{**dict(r),"opted_in":bool(r["opted_in"]),"alternatives":json.loads(r["alternatives"])} for r in rows]
 
 
+@app.post("/api/carts")
+def create_cart(data: CartCreateIn):
+    if not re.fullmatch(r"\+[1-9]\d{7,14}", data.phone_e164):
+        raise HTTPException(400, "Enter the phone number in E.164 format, such as +919876543210.")
+    cart_id = "cart-" + uuid4().hex[:10]
+    with db() as c:
+        c.execute("INSERT INTO carts (id,customer_name,phone,opted_in,product,price,details,alternatives,approved_offer,status,past_purchases) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+            cart_id, data.customer_name.strip(), data.phone_e164, 0, data.product_name.strip(), data.cart_value,
+            data.details.strip(), "[]", data.discount_offer.strip(), "abandoned", data.past_purchases.strip()
+        ))
+    return {"cart_id": cart_id, "created": True, "opted_in": False, "message": "Cart saved. Record customer consent before queuing a call."}
+
+
+@app.get("/api/sarvam/results")
+def sarvam_results():
+    if not CALL_RESULTS_PATH.exists():
+        return {"results": []}
+    try:
+        records = json.loads(CALL_RESULTS_PATH.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {"results": []}
+    safe = [{k: record.get(k) for k in (
+        "received_at", "user_identifier", "connectivity_status", "sale_status", "call_summary",
+        "callback_requested", "grievance_note", "interaction_id", "duration"
+    )} for record in reversed(records[-30:])]
+    return {"results": safe}
+
+
 @app.post("/api/carts/{cart_id}/consent")
 def record_cart_consent(cart_id: str, consent: ConsentRecordIn):
     with db() as c:
@@ -218,7 +260,7 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
             "product_name": row["product"],
             "cart_value": str(row["price"]),
             "discount_offer": row["approved_offer"] or "",
-            "past_purchases": "",
+            "past_purchases": row["past_purchases"] or "",
         },
     }
     cohort_name = "cart-recovery-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
