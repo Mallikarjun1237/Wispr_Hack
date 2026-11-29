@@ -9,3 +9,13 @@ services:
     envVars:
       - key: CALL_RESULTS_PATH
         value: ./data/sarvam_call_results.json
+      - key: SARVAM_ORG_ID
+        value: 01a226ec-2a54-7680-aa4f-4bbc8784bfef
+      - key: SARVAM_CAMPAIGN_ID
+        value: Cart-Recove-3266ce30-f07f
+      - key: SARVAM_WORKSPACE_ID
+        value: 01a226ec-2a5c-7a44-85fd-e81145c9810b
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: SARVAM_CAMPAIGNS_ENABLED
+        value: "false"

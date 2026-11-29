@@ -112,7 +112,8 @@ def extract_signal(text: str):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "outbound_calls_enabled": os.getenv("ENABLE_OUTBOUND_CALLS", "false").lower() == "true", "realtime_configured": bool(os.getenv("OPENAI_API_KEY") and os.getenv("SIP_PROVIDER_URL"))}
+    configured = all(os.getenv(k) for k in ("SARVAM_API_KEY", "SARVAM_ORG_ID", "SARVAM_WORKSPACE_ID", "SARVAM_CAMPAIGN_ID"))
+    return {"ok": True, "outbound_calls_enabled": os.getenv("SARVAM_CAMPAIGNS_ENABLED", "false").lower() == "true" and configured, "sarvam_configured": configured}
 
 
 @app.post("/api/sarvam/webhook")
@@ -203,37 +204,40 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
     if not row["opted_in"]: raise HTTPException(403,"This cart has no stored customer opt-in.")
     if not re.fullmatch(r"\+[1-9]\d{7,14}",row["phone"] or ""):
         raise HTTPException(400,"This cart has no valid customer phone number.")
-    if os.getenv("ENABLE_OUTBOUND_CALLS", "false").lower() != "true":
-        raise HTTPException(503,"Outbound calling is disabled. Configure and explicitly enable a SIP provider first.")
-    required=["OPENAI_API_KEY","SIP_PROVIDER_URL","SIP_CALLER_NUMBER"]
+    if os.getenv("SARVAM_CAMPAIGNS_ENABLED", "false").lower() != "true":
+        raise HTTPException(503,"Sarvam calling is disabled. Set SARVAM_CAMPAIGNS_ENABLED=true after campaign configuration.")
+    required=["SARVAM_API_KEY","SARVAM_ORG_ID","SARVAM_WORKSPACE_ID","SARVAM_CAMPAIGN_ID"]
     missing=[k for k in required if not os.getenv(k)]
-    if missing: raise HTTPException(503,"Calling is not configured: "+", ".join(missing))
-    alternatives=json.loads(row["alternatives"])
-    instructions=(
-      "You are a natural, concise sales-support agent calling on behalf of a shop. "
-      "Identify yourself honestly as an AI assistant. Open by asking whether this is a good time. "
-      "If busy, apologize, offer to end immediately, and do not continue selling. "
-      "Ask in the customer's own words what held them back; follow their meaning, not a fixed script. "
-      "Use only these facts: cart item="+row["product"]+"; price=INR "+str(row["price"])+"; details="+row["details"]+
-      "; approved offer="+str(row["approved_offer"])+"; alternatives="+json.dumps(alternatives,ensure_ascii=False)+". "
-      "Never invent stock, discounts, bank/EMI terms, quality claims, or delivery promises. "
-      "If the customer declines, thank them and end. Never place an order in this call; provide a checkout link or request a separate explicit confirmation. "
-      "Let the customer interrupt. Stop speaking immediately when interrupted."
+    if missing: raise HTTPException(503,"Sarvam is not configured. Missing: "+", ".join(missing))
+    user = {
+        "user_phone_number": row["phone"],
+        "user_identifier": row["id"],
+        "app_variables": {
+            "customer_name": row["customer_name"],
+            "business_name": os.getenv("SARVAM_BUSINESS_NAME", "the store"),
+            "product_name": row["product"],
+            "cart_value": str(row["price"]),
+            "discount_offer": row["approved_offer"] or "",
+            "past_purchases": "",
+        },
+    }
+    cohort_name = "cart-recovery-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    payload = {"name": cohort_name, "users": [user]}
+    url = "https://apps.sarvam.ai/api/scheduling/v1/orgs/{}/workspaces/{}/campaigns/{}/cohorts/stream".format(
+        os.environ["SARVAM_ORG_ID"], os.environ["SARVAM_WORKSPACE_ID"], os.environ["SARVAM_CAMPAIGN_ID"]
     )
-    payload={"session":{"type":"live","model":os.getenv("OPENAI_LIVE_MODEL","gpt-live-1"),"instructions":instructions,"audio":{"output":{"voice":"marin"}}},"transport":{"type":"sip","destination":row["phone"],"trunk":{"provider_url":os.environ["SIP_PROVIDER_URL"],"caller_number":os.environ["SIP_CALLER_NUMBER"]}}}
-    auth=os.getenv("SIP_USERNAME"); password=os.getenv("SIP_PASSWORD")
-    if auth and password: payload["transport"]["trunk"]["auth"]={"type":"digest","username":auth,"password":password}
-    req=urllib.request.Request("https://api.openai.com/v1/live/sessions",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"],"Content-Type":"application/json"},method="POST")
+    req=urllib.request.Request(url,data=json.dumps(payload,ensure_ascii=False).encode(),headers={"X-API-Key":os.environ["SARVAM_API_KEY"],"Content-Type":"application/json"},method="POST")
     try:
         with urllib.request.urlopen(req,timeout=20) as response: result=json.loads(response.read())
     except urllib.error.HTTPError as e:
-        raise HTTPException(502,"Voice provider rejected the call setup.") from e
+        raise HTTPException(502,"Sarvam rejected the cart cohort. Check campaign, workspace, and agent variable configuration.") from e
     except Exception as e:
-        raise HTTPException(502,"Could not create the outbound call session.") from e
-    call_id=result.get("session",{}).get("id")
-    if not call_id: raise HTTPException(502,"Voice provider did not return a call session.")
-    with db() as c: c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at) VALUES(?,?,?,?)",(cart_id,call_id,"created",datetime.now(timezone.utc).isoformat()))
-    return {"call_id":call_id,"status":"created","note":"Provider created the call session. Track transport.ringing/answered/failed through the provider sideband."}
+        raise HTTPException(502,"Could not submit the cart to Sarvam.") from e
+    cohort_id=result.get("cohort_id")
+    if not cohort_id: raise HTTPException(502,"Sarvam did not return a cohort ID.")
+    created_at=datetime.now(timezone.utc).isoformat()
+    with db() as c: c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at,outcome) VALUES(?,?,?,?,?)",(cart_id,cohort_id,result.get("status","processing"),created_at,json.dumps(result)))
+    return {"call_id":cohort_id,"status":result.get("status","processing"),"note":"Cart submitted to the Sarvam campaign cohort. Calls follow the campaign schedule."}
 
 
 @app.get("/api/calls")
