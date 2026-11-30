@@ -830,3 +830,8 @@ checkAuth();
 checkHealth();
 loadDemand();
 initHandsFreeVoice();
+
+// Keep-alive heartbeat ping every 5 minutes while frontend is open
+setInterval(() => {
+  api('/api/health').catch(() => {});
+}, 300000);

@@ -1,0 +1,22 @@
+name: Keep Render Backend Awake
+
+on:
+  schedule:
+    # Runs every 10 minutes to prevent Render free-tier inactivity sleep
+    - cron: '*/10 * * * *'
+  workflow_dispatch: # Allows manual run anytime from GitHub Actions tab
+
+jobs:
+  ping:
+    name: Ping Render Health Endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping DemandEcho API
+        run: |
+          response=$(curl -s -o /dev/null -w "%{http_code}" "https://demand-echo-webhook.onrender.com/api/health")
+          echo "Render API ping status code: $response"
+          if [ "$response" -eq 200 ]; then
+            echo "Render backend is awake and healthy!"
+          else
+            echo "Render returned code $response"
+          fi
