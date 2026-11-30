@@ -6,8 +6,71 @@ function esc(x){return String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 async function health(){try{const h=await api('/api/health');$('apiStatus').textContent=h.outbound_calls_enabled?'Sarvam campaign ready':h.sarvam_configured?'Sarvam configured Â· calls paused':'API connected Â· Sarvam setup needed';$('apiStatus').className='status '+(h.outbound_calls_enabled?'ok':'')}catch{$('apiStatus').textContent='API offline';$('apiStatus').className='status bad'}}
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.view').forEach(x=>x.classList.toggle('show',x.id===b.dataset.view));$('pageTitle').textContent=b.dataset.view==='signals'?'Counter intelligence':'Cart recovery';$('pageSub').textContent=b.dataset.view==='signals'?'Capture the demand that normally disappears between customers.':'The merchant selects a cart; the AI agent places an outbound call to the opted-in customer.';if(b.dataset.view==='recovery'){loadCarts();loadCalls()}});
 document.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>{$('demandText').value=b.dataset.example});
-$('speakDemand').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Browser speech recognition is unavailable. Type the sentence instead.');return}if(recognition){recognition.stop();return}recognition=new SR();recognition.lang=$('locale').value;recognition.continuous=false;recognition.interimResults=true;let final='';$('speechState').textContent='Listeningâ€¦';$('speakDemand').textContent='Stop listening';recognition.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const phrase=e.results[i][0].transcript;if(e.results[i].isFinal)final+=phrase;else interim+=phrase}$('demandText').value=(final||interim).trim()};recognition.onerror=()=>toast('Speech capture failed. You can type the note.');recognition.onend=()=>{recognition=null;$('speechState').textContent='Review the words, then save the structured signal.';$('speakDemand').textContent='â—‰ Speak note'};recognition.start()};
-$('saveDemand').onclick=async()=>{const utterance=$('demandText').value.trim();if(!utterance)return toast('Speak or type an unmet customer request first.');try{const signal=await api('/api/demand',{method:'POST',body:JSON.stringify({utterance})});$('demandText').value='';toast(`${signal.people} request signal saved. Raw words discarded.`);await loadDemand()}catch(e){toast(e.message)}};
+let voiceControlOn = false;
+let recording = false;
+let speechChunks = [];
+function renderTranscript() { $("demandText").value = speechChunks.join(" ").trim(); }
+async function saveRecognized(text) {
+  const utterance = text.trim();
+  if (utterance.length < 5) return;
+  try {
+    const saved = await api("/api/demand", {method:"POST", body:JSON.stringify({utterance})});
+    $("speechState").textContent = `Saved request: ${saved.product}. Keep talking or say “stop recording”.`;
+    loadDemand();
+  } catch (error) { $("speechState").textContent = `Could not save this segment: ${error.message}`; }
+}
+function startRecognition() {
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech) { voiceControlOn=false; $("speechState").textContent="Use Chrome or Edge for voice commands."; return; }
+  recognition = new Speech();
+  recognition.lang = $("locale").value;
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+  recognition.onresult = event => {
+    let interim = "";
+    for (let i=event.resultIndex; i<event.results.length; i++) {
+      const text = event.results[i][0].transcript.trim();
+      if (!event.results[i].isFinal) { interim += text; continue; }
+      const command = text.toLowerCase().replace(/[.,!?]/g, " ").trim();
+      if (/\b(start|begin) recording\b/.test(command)) {
+        recording = true; speechChunks = []; renderTranscript();
+        $("speechState").textContent="Recording hands-free. Say “stop recording” to finish.";
+        continue;
+      }
+      if (/\bstop recording\b/.test(command)) {
+        recording = false; $("speechState").textContent="Recording stopped by voice command. Requests were saved automatically.";
+        continue;
+      }
+      if (recording && text.length > 4) {
+        speechChunks.push(text); renderTranscript(); saveRecognized(text);
+      }
+    }
+    if (interim) $("speechState").textContent = recording ? `Recording… ${interim}` : `Voice control ready… ${interim}`;
+  };
+  recognition.onerror = event => {
+    if (event.error !== "no-speech" && event.error !== "aborted") $("speechState").textContent=`Reconnecting speech recognition (${event.error})…`;
+  };
+  recognition.onend = () => {
+    recognition = null;
+    if (voiceControlOn) setTimeout(() => { if (voiceControlOn) startRecognition(); }, 350);
+  };
+  try { recognition.start(); } catch {}
+}
+$("speakDemand").textContent="Enable voice control";
+$("speakDemand").onclick = () => {
+  if (voiceControlOn) {
+    voiceControlOn=false; recording=false;
+    if (recognition) recognition.stop();
+    $("speechState").textContent="Voice control is off.";
+    $("speakDemand").textContent="Enable voice control";
+    return;
+  }
+  voiceControlOn=true;
+  $("speechState").textContent="Microphone enabled. Say “start recording”; demand saves automatically until “stop recording”.";
+  $("speakDemand").textContent="Disable voice control";
+  startRecognition();
+};
 async function loadDemand(){try{const d=await api('/api/demand/summary');$('peopleCount').textContent=d.people;$('signalCount').textContent=d.signals.length;const top=d.products[0];$('topProduct').textContent=top?.product||'â€”';$('topCount').textContent=top?`${top.people} people Â· ${new Date(top.last_seen).toLocaleDateString()}`:'no signals yet';$('reportPeople').textContent=d.people;if(top){$('reportTitle').textContent=`${top.product} is the strongest unmet signal.`;$('reportText').textContent=`${top.people} customer requests captured. Review availability before your next supplier order.`}const rows=d.signals.map(s=>`<tr><td><b>${esc(s.product)}</b></td><td>${s.people}</td><td>${esc(s.requested_quantity||'Not specified')}</td><td>${esc(s.preference||'Not stated')}</td><td>${esc(s.location||'Counter')}</td><td>${new Date(s.captured_at).toLocaleString()}</td></tr>`).join('');$('demandRows').innerHTML=rows||'<tr><td class="empty" colspan="6">No signals yet. Speak a missed request above.</td></tr>'}catch(e){$('demandRows').innerHTML=`<tr><td class="empty" colspan="6">${esc(e.message)} Â· Start the API in backend/.</td></tr>`}}
 $('readBrief').onclick=async()=>{try{const d=await api('/api/demand/summary');const top=d.products[0];const text=top?`Today, ${d.people} customer requests went unmet. ${top.product} was the most requested item, with ${top.people} requests.`:'No unmet requests have been captured today.';const u=new SpeechSynthesisUtterance(text);u.lang=$('locale').value;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){toast(e.message)}};
 async function loadCarts(){try{carts=await api('/api/carts');$('cartRows').innerHTML=carts.map(c=>`<tr><td><b>${esc(c.customer_name)}</b></td><td>${esc(c.product)}</td><td>â‚¹${c.price.toLocaleString('en-IN')}</td><td>${c.opted_in?'<span class="tag">OPTED IN</span>':'<span class="tag" style="background:#fff1ec;color:#9b5643">NO CONSENT</span>'}</td><td>${esc(c.status)}</td><td><button class="button secondary select-cart" data-id="${esc(c.id)}">Review</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No carts connected.</td></tr>';document.querySelectorAll('.select-cart').forEach(b=>b.onclick=()=>showCart(b.dataset.id))}catch(e){$('cartRows').innerHTML=`<tr><td colspan="6" class="empty">${esc(e.message)} Â· API unavailable.</td></tr>`}}

@@ -126,19 +126,22 @@ def extract_signal(text: str):
 
 @app.get("/api/health")
 def health():
-    configured = all(os.getenv(k) for k in ("SARVAM_API_KEY", "SARVAM_ORG_ID", "SARVAM_WORKSPACE_ID", "SARVAM_CAMPAIGN_ID"))
-    return {"ok": True, "outbound_calls_enabled": os.getenv("SARVAM_CAMPAIGNS_ENABLED", "false").lower() == "true" and configured, "sarvam_configured": configured}
+    required = ("SARVAM_API_KEY", "SARVAM_ORG_ID", "SARVAM_WORKSPACE_ID", "SARVAM_AGENT_ID", "SARVAM_APP_VERSION", "SARVAM_CONNECTION_ID", "SARVAM_AGENT_PHONE_NUMBER")
+    configured = all(os.getenv(k) for k in required)
+    enabled = os.getenv("SARVAM_INSTANT_CALLS_ENABLED", "false").lower() == "true"
+    return {"ok": True, "outbound_calls_enabled": enabled and configured, "sarvam_configured": configured, "instant_calls_enabled": enabled}
 
 
 @app.post("/api/sarvam/webhook")
 def sarvam_webhook(payload: dict):
     """Persist one Sarvam call-attempt callback as a timestamped JSON record."""
-    result = payload.get("output_agent_variables") or {}
+    result = payload.get("final_agent_variables") or payload.get("output_agent_variables") or {}
     record = {
         "received_at": datetime.now(timezone.utc).isoformat(),
         "user_identifier": payload.get("user_identifier"),
         "user_phone_number": payload.get("user_phone_number"),
         "connectivity_status": payload.get("connectivity_status"),
+        "status": payload.get("status"),
         "sale_status": result.get("sale_status"),
         "call_summary": result.get("call_summary"),
         "callback_requested": result.get("callback_requested"),
@@ -146,6 +149,8 @@ def sarvam_webhook(payload: dict):
         "interaction_id": payload.get("interaction_id"),
         "recording_url": payload.get("recording_url"),
         "duration": payload.get("duration"),
+        "failure_reason": payload.get("failure_reason"),
+        "interaction_transcript": payload.get("interaction_transcript"),
         "raw_payload": payload,
     }
     CALL_RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -246,9 +251,9 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
     if not row["opted_in"]: raise HTTPException(403,"This cart has no stored customer opt-in.")
     if not re.fullmatch(r"\+[1-9]\d{7,14}",row["phone"] or ""):
         raise HTTPException(400,"This cart has no valid customer phone number.")
-    if os.getenv("SARVAM_CAMPAIGNS_ENABLED", "false").lower() != "true":
-        raise HTTPException(503,"Sarvam calling is disabled. Set SARVAM_CAMPAIGNS_ENABLED=true after campaign configuration.")
-    required=["SARVAM_API_KEY","SARVAM_ORG_ID","SARVAM_WORKSPACE_ID","SARVAM_CAMPAIGN_ID"]
+    if os.getenv("SARVAM_INSTANT_CALLS_ENABLED", "false").lower() != "true":
+        raise HTTPException(503,"Instant calls are disabled. Enable SARVAM_INSTANT_CALLS_ENABLED after caller-number setup.")
+    required=["SARVAM_API_KEY","SARVAM_ORG_ID","SARVAM_WORKSPACE_ID","SARVAM_AGENT_ID","SARVAM_APP_VERSION","SARVAM_CONNECTION_ID","SARVAM_AGENT_PHONE_NUMBER"]
     missing=[k for k in required if not os.getenv(k)]
     if missing: raise HTTPException(503,"Sarvam is not configured. Missing: "+", ".join(missing))
     user = {
@@ -263,23 +268,34 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
             "past_purchases": row["past_purchases"] or "",
         },
     }
-    cohort_name = "cart-recovery-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    payload = {"name": cohort_name, "users": [user]}
-    url = "https://apps.sarvam.ai/api/scheduling/v1/orgs/{}/workspaces/{}/campaigns/{}/cohorts/stream".format(
-        os.environ["SARVAM_ORG_ID"], os.environ["SARVAM_WORKSPACE_ID"], os.environ["SARVAM_CAMPAIGN_ID"]
+    payload = {
+        "app_config": {
+            "app_id": os.environ["SARVAM_AGENT_ID"],
+            "app_version": int(os.environ["SARVAM_APP_VERSION"]),
+            "connection_config": {
+                "connection_id": os.environ["SARVAM_CONNECTION_ID"],
+                "agent_phone_number": os.environ["SARVAM_AGENT_PHONE_NUMBER"],
+            },
+            "agent_variables": user["app_variables"],
+        },
+        "user_config": {"user_phone_number": row["phone"]},
+        "webhook_config": {"url": os.getenv("SARVAM_WEBHOOK_URL", "https://demand-echo-webhook.onrender.com/api/sarvam/webhook"), "metadata": {"user_identifier": row["id"]}},
+    }
+    url = "https://apps.sarvam.ai/api/outbounds/v1/orgs/{}/workspaces/{}/outbounds".format(
+        os.environ["SARVAM_ORG_ID"], os.environ["SARVAM_WORKSPACE_ID"]
     )
     req=urllib.request.Request(url,data=json.dumps(payload,ensure_ascii=False).encode(),headers={"X-API-Key":os.environ["SARVAM_API_KEY"],"Content-Type":"application/json"},method="POST")
     try:
         with urllib.request.urlopen(req,timeout=20) as response: result=json.loads(response.read())
     except urllib.error.HTTPError as e:
-        raise HTTPException(502,"Sarvam rejected the cart cohort. Check campaign, workspace, and agent variable configuration.") from e
+        raise HTTPException(502,"Sarvam rejected the instant-call request. Check the agent version and phone connection settings.") from e
     except Exception as e:
         raise HTTPException(502,"Could not submit the cart to Sarvam.") from e
-    cohort_id=result.get("cohort_id")
-    if not cohort_id: raise HTTPException(502,"Sarvam did not return a cohort ID.")
+    cohort_id=result.get("attempt_id")
+    if not cohort_id: raise HTTPException(502,"Sarvam did not return a call attempt ID.")
     created_at=datetime.now(timezone.utc).isoformat()
     with db() as c: c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at,outcome) VALUES(?,?,?,?,?)",(cart_id,cohort_id,result.get("status","processing"),created_at,json.dumps(result)))
-    return {"call_id":cohort_id,"status":result.get("status","processing"),"note":"Cart submitted to the Sarvam campaign cohort. Calls follow the campaign schedule."}
+    return {"call_id":cohort_id,"status":"calling","note":"Sarvam accepted an immediate outbound call attempt."}
 
 
 @app.get("/api/calls")
