@@ -1,108 +1,463 @@
 const API = 'https://demand-echo-webhook.onrender.com';
-const $=id=>document.getElementById(id); let carts=[],selectedCart=null,recognition=null;
-function toast(text){const el=$('toast');el.textContent=text;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2800)}
-async function api(path,options={}){let r;try{r=await fetch(API+path,{headers:{'Content-Type':'application/json'},...options})}catch{throw new Error(`Cannot reach the DemandEcho server at ${API}. Check that the current frontend deployment uses this API URL.`)}let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.detail||`API error ${r.status}`);return data}
-function esc(x){return String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function health(){try{const h=await api('/api/health');$('apiStatus').textContent=h.instant_calls_enabled&&h.sarvam_configured?'Backend online · instant calls ready':h.sarvam_configured?'Backend online · instant calls paused':'Backend online · phone connection setup needed';$('apiStatus').className='status '+(h.ok?'ok':'')}catch{$('apiStatus').textContent='Backend offline';$('apiStatus').className='status bad'}}
-document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.view').forEach(x=>x.classList.toggle('show',x.id===b.dataset.view));$('pageTitle').textContent=b.dataset.view==='signals'?'Counter intelligence':'Cart recovery';$('pageSub').textContent=b.dataset.view==='signals'?'Capture the demand that normally disappears between customers.':'The merchant selects a cart; the AI agent places an outbound call to the opted-in customer.';if(b.dataset.view==='recovery'){loadCarts();loadCalls()}});
-document.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>{$('demandText').value=b.dataset.example});
-let voiceControlOn = false;
-let recording = false;
-let speechChunks = [];
-function renderTranscript() { $("demandText").value = speechChunks.join(" ").trim(); }
-async function saveRecognized(text) {
-  const utterance = text.trim();
-  if (utterance.length < 5) return;
-  try {
-    const saved = await api("/api/demand", {method:"POST", body:JSON.stringify({utterance})});
-    $("speechState").textContent = `Saved request: ${saved.product}. Keep talking or say “stop recording”.`;
-    loadDemand();
-  } catch (error) { $("speechState").textContent = `Could not save this segment: ${error.message}`; }
+const $ = id => document.getElementById(id);
+
+let carts = [];
+let recognition = null;
+let voiceControlOn = true;
+let isRecordingUtterance = false;
+let currentSpeechBuffer = [];
+let weeklyAudioBrief = "";
+
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 3200);
 }
-function startRecognition() {
+
+async function api(path, options = {}) {
+  let r;
+  try {
+    r = await fetch(API + path, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options
+    });
+  } catch {
+    throw new Error(`Cannot reach DemandEcho server at ${API}. Check backend deployment.`);
+  }
+  let data = {};
+  try { data = await r.json(); } catch {}
+  if (!r.ok) throw new Error(data.detail || `API error ${r.status}`);
+  return data;
+}
+
+function esc(x) {
+  return String(x ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+async function checkHealth() {
+  try {
+    const h = await api('/api/health');
+    $('apiStatus').textContent = h.instant_calls_enabled && h.sarvam_configured
+      ? 'Sarvam Voice Ready · Online'
+      : h.sarvam_configured
+      ? 'Backend Online · Calls Paused'
+      : 'Backend Online · Setup Needed';
+    $('apiStatus').className = 'status ' + (h.ok ? 'ok' : '');
+  } catch {
+    $('apiStatus').textContent = 'Backend Offline';
+    $('apiStatus').className = 'status bad';
+  }
+}
+
+// Navigation Tabs
+document.querySelectorAll('.nav').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.nav').forEach(x => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.view').forEach(x => x.classList.toggle('show', x.id === b.dataset.view));
+
+    if (b.dataset.view === 'signals') {
+      $('pageEyebrow').textContent = 'HANDS-FREE IN-STORE INTELLIGENCE';
+      $('pageTitle').textContent = 'In-Store Counter Intelligence';
+      $('pageSub').textContent = 'Hands-free voice assistant captures missing stock and unfulfilled customer requests.';
+      loadDemand();
+    } else if (b.dataset.view === 'recovery') {
+      $('pageEyebrow').textContent = 'VOICE-LED CART RECOVERY';
+      $('pageTitle').textContent = 'Outbound Sales Recovery & Inquiries';
+      $('pageSub').textContent = 'The AI Voice Agent places a polite live call to abandoned cart customers to recover sales.';
+      loadCarts();
+      loadCalls();
+    } else if (b.dataset.view === 'reports') {
+      $('pageEyebrow').textContent = 'EXECUTIVE DASHBOARD · WEEKLY SUMMARY';
+      $('pageTitle').textContent = 'Weekly Demand Analytics & Restock Action Plan';
+      $('pageSub').textContent = 'Aggregated weekly in-store inventory gaps and outbound voice recovery sales.';
+      loadWeeklyReport();
+    } else if (b.dataset.view === 'vault') {
+      $('pageEyebrow').textContent = 'AUDIT TRAIL · LOCAL & SARVAM CLOUD';
+      $('pageTitle').textContent = 'Store Intelligence Data Vault';
+      $('pageSub').textContent = 'Inspectable storage of all counter voice notes and Sarvam AI call outcomes.';
+      loadVault();
+    }
+  };
+});
+
+// Hands-Free Voice Engine (Zero-Touch)
+function initHandsFreeVoice() {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Speech) { voiceControlOn=false; $("speechState").textContent="Use Chrome or Edge for voice commands."; return; }
+  if (!Speech) {
+    $('speechState').textContent = 'Browser speech recognition not supported. Use Chrome or Edge.';
+    return;
+  }
   recognition = new Speech();
-  recognition.lang = $("locale").value;
+  recognition.lang = $('locale').value;
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
+
   recognition.onresult = event => {
-    let interim = "";
-    for (let i=event.resultIndex; i<event.results.length; i++) {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
       const text = event.results[i][0].transcript.trim();
-      if (!event.results[i].isFinal) { interim += text; continue; }
-      const command = text.toLowerCase().replace(/[.,!?]/g, " ").trim();
-      if (/\b(start|begin) recording\b/.test(command)) {
-        recording = true; speechChunks = []; renderTranscript();
-        $("speechState").textContent="Recording hands-free. Say “stop recording” to finish.";
+      if (!event.results[i].isFinal) {
+        interim += text;
         continue;
       }
-      if (/\bstop recording\b/.test(command)) {
-        recording = false; $("speechState").textContent="Recording stopped by voice command. Requests were saved automatically.";
+      const cmd = text.toLowerCase().replace(/[.,!?]/g, ' ').trim();
+
+      // Trigger: "Start recording" or "Start"
+      if (/\b(start recording|begin recording|start)\b/.test(cmd)) {
+        isRecordingUtterance = true;
+        currentSpeechBuffer = [];
+        $('voiceIndicator').className = 'voice-pulse recording';
+        $('recordingBadge').textContent = '🔴 RECORDING IN-STORE TALK…';
+        $('recordingBadge').className = 'tag critical';
+        $('voiceStatusText').textContent = 'Recording active conversation…';
+        $('speechState').textContent = 'Listening to shopkeeper & customer… Say “Stop recording” when finished.';
         continue;
       }
-      if (recording && text.length > 4) {
-        speechChunks.push(text); renderTranscript(); saveRecognized(text);
+
+      // Trigger: "Stop recording" or "Stop"
+      if (/\b(stop recording|finish recording|stop)\b/.test(cmd)) {
+        if (isRecordingUtterance && currentSpeechBuffer.length > 0) {
+          saveCapturedUtterance(currentSpeechBuffer.join(' '));
+        }
+        isRecordingUtterance = false;
+        $('voiceIndicator').className = 'voice-pulse';
+        $('recordingBadge').textContent = 'LISTENING FOR VOICE COMMAND';
+        $('recordingBadge').className = 'tag pale';
+        $('voiceStatusText').textContent = 'Hands-Free Assistant Active';
+        $('speechState').textContent = 'Conversation captured and saved. Listening for “start recording”…';
+        continue;
+      }
+
+      // Inside recording state
+      if (isRecordingUtterance && text.length > 3) {
+        currentSpeechBuffer.push(text);
+        $('demandText').value = currentSpeechBuffer.join(' ');
       }
     }
-    if (interim) $("speechState").textContent = recording ? `Recording… ${interim}` : `Voice control ready… ${interim}`;
+    if (interim && isRecordingUtterance) {
+      $('speechState').textContent = `Transcribing live… ${interim}`;
+    }
   };
+
   recognition.onerror = event => {
-    if (event.error !== "no-speech" && event.error !== "aborted") $("speechState").textContent=`Reconnecting speech recognition (${event.error})…`;
+    if (event.error !== 'no-speech' && event.error !== 'aborted') {
+      $('speechState').textContent = `Voice listener standby (${event.error})…`;
+    }
   };
+
   recognition.onend = () => {
     recognition = null;
-    if (voiceControlOn) setTimeout(() => { if (voiceControlOn) startRecognition(); }, 350);
+    if (voiceControlOn) {
+      setTimeout(() => { if (voiceControlOn) initHandsFreeVoice(); }, 300);
+    }
   };
+
   try { recognition.start(); } catch {}
 }
-$("speakDemand").textContent="Enable voice control";
-$("speakDemand").onclick = () => {
-  if (voiceControlOn) {
-    voiceControlOn=false; recording=false;
-    if (recognition) recognition.stop();
-    $("speechState").textContent="Voice control is off.";
-    $("speakDemand").textContent="Enable voice control";
-    return;
+
+async function saveCapturedUtterance(text) {
+  const utterance = text.trim();
+  if (utterance.length < 5) return;
+  try {
+    const saved = await api('/api/demand', {
+      method: 'POST',
+      body: JSON.stringify({ utterance })
+    });
+    toast(`Demand captured: ${saved.product} (${saved.people} shoppers)`);
+    $('demandText').value = '';
+    await loadDemand();
+  } catch (err) {
+    toast(`Could not save signal: ${err.message}`);
   }
-  voiceControlOn=true;
-  $("speechState").textContent="Microphone enabled. Say “start recording”; demand saves automatically until “stop recording”.";
-  $("speakDemand").textContent="Disable voice control";
-  startRecognition();
+}
+
+$('toggleVoiceControl').onclick = () => {
+  voiceControlOn = !voiceControlOn;
+  if (voiceControlOn) {
+    $('toggleVoiceControl').textContent = '🎤 Microphone On';
+    $('voiceStatusText').textContent = 'Hands-Free Assistant Active';
+    $('speechState').textContent = 'Microphone enabled. Say “Start recording” to begin.';
+    initHandsFreeVoice();
+  } else {
+    $('toggleVoiceControl').textContent = '🔇 Microphone Muted';
+    $('voiceStatusText').textContent = 'Microphone Muted';
+    $('speechState').textContent = 'Voice control is paused.';
+    if (recognition) recognition.stop();
+  }
 };
-async function loadDemand(){try{const d=await api('/api/demand/summary');$('peopleCount').textContent=d.people;$('signalCount').textContent=d.signals.length;const top=d.products[0];$('topProduct').textContent=top?.product||'â€”';$('topCount').textContent=top?`${top.people} people Â· ${new Date(top.last_seen).toLocaleDateString()}`:'no signals yet';$('reportPeople').textContent=d.people;if(top){$('reportTitle').textContent=`${top.product} is the strongest unmet signal.`;$('reportText').textContent=`${top.people} customer requests captured. Review availability before your next supplier order.`}const rows=d.signals.map(s=>`<tr><td><b>${esc(s.product)}</b></td><td>${s.people}</td><td>${esc(s.requested_quantity||'Not specified')}</td><td>${esc(s.preference||'Not stated')}</td><td>${esc(s.location||'Counter')}</td><td>${new Date(s.captured_at).toLocaleString()}</td></tr>`).join('');$('demandRows').innerHTML=rows||'<tr><td class="empty" colspan="6">No signals yet. Speak a missed request above.</td></tr>'}catch(e){$('demandRows').innerHTML=`<tr><td class="empty" colspan="6">${esc(e.message)} Â· Start the API in backend/.</td></tr>`}}
-$('readBrief').onclick=async()=>{try{const d=await api('/api/demand/summary');const top=d.products[0];const text=top?`Today, ${d.people} customer requests went unmet. ${top.product} was the most requested item, with ${top.people} requests.`:'No unmet requests have been captured today.';const u=new SpeechSynthesisUtterance(text);u.lang=$('locale').value;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){toast(e.message)}};
-async function loadCarts(){try{carts=await api('/api/carts');$('cartRows').innerHTML=carts.map(c=>`<tr><td><b>${esc(c.customer_name)}</b></td><td>${esc(c.product)}</td><td>â‚¹${c.price.toLocaleString('en-IN')}</td><td>${c.opted_in?'<span class="tag">OPTED IN</span>':'<span class="tag" style="background:#fff1ec;color:#9b5643">NO CONSENT</span>'}</td><td>${esc(c.status)}</td><td><button class="button secondary select-cart" data-id="${esc(c.id)}">Review</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No carts connected.</td></tr>';document.querySelectorAll('.select-cart').forEach(b=>b.onclick=()=>showCart(b.dataset.id))}catch(e){$('cartRows').innerHTML=`<tr><td colspan="6" class="empty">${esc(e.message)} Â· API unavailable.</td></tr>`}}
-function showCart(id){selectedCart=carts.find(c=>c.id===id);if(!selectedCart)return;const c=selectedCart;$('cartDetail').innerHTML=`<div class="cart-card"><div><span class="tag">CART DETAILS Â· ${esc(c.id)}</span><h3>${esc(c.customer_name)} Â· ${esc(c.product)}</h3><label style="font-size:9px;color:#79857e">Customer phone (E.164)<input id="phoneInput" value="${esc(c.phone)}" placeholder="+91â€¦" style="display:block;margin-top:5px;padding:8px;border:1px solid #e4e9e1;border-radius:7px;width:100%"></label><button id="savePhone" class="button secondary" style="margin-top:7px">Save number</button><p>${esc(c.details)}</p></div><div><b>Approved offer</b><p>${esc(c.approved_offer||'No offer configured')}<br><b>Alternatives</b><br>${c.alternatives.map(a=>`${esc(a.name)} Â· â‚¹${a.price}`).join('<br>')}</p></div><div><label class="consent"><input id="consentBox" type="checkbox" ${c.opted_in?'checked':''}><span>Customer opted in to this specific recovery call</span></label><button id="callNow" class="button" style="margin-top:14px" ${c.opted_in&&c.phone?'':'disabled'}>Call customer now&nbsp; â†—</button><p style="font-size:9px;color:#89948a">Only enabled after you record this customer’s opt-in. Sarvam calls immediately and uses credits.</p></div></div>`;$('savePhone').onclick=async()=>{try{await api(`/api/carts/${encodeURIComponent(id)}/phone`,{method:'PUT',body:JSON.stringify({phone_e164:$('phoneInput').value.trim()})});c.phone=$('phoneInput').value.trim();c.opted_in=false;toast('Number saved. Confirm customer consent separately.');loadCarts();showCart(id)}catch(e){toast(e.message)}};$('consentBox').onchange=async e=>{try{await api(`/api/carts/${encodeURIComponent(id)}/consent`,{method:'POST',body:JSON.stringify({recipient_confirmed_opt_in:e.target.checked})});c.opted_in=e.target.checked;toast(e.target.checked?'Consent recorded for this demo cart.':'Consent removed.');loadCarts();showCart(id)}catch(err){toast(err.message);e.target.checked=false}};$('callNow').onclick=async()=>{if(!c.opted_in||!c.phone)return toast('A saved number and customer opt-in are required.');if(!confirm(`Call ${c.customer_name} at ${c.phone} now? This uses Sarvam credits.`))return;try{const result=await api(`/api/calls/${encodeURIComponent(id)}`,{method:'POST',body:JSON.stringify({recipient_confirmed_opt_in:true,merchant_authorized:true})});toast(`Sarvam accepted the immediate call. Attempt: ${result.call_id}`);loadCalls()}catch(e){toast(e.message)}}}
-async function loadCalls(){try{const [calls,report]=await Promise.all([api('/api/calls'),api('/api/sarvam/results')]);const queued=calls.map(x=>`<div class="call-row"><span>Queued Â· ${esc(x.cart_id)} Â· ${new Date(x.created_at).toLocaleString()}</span><b>${esc(x.status)} Â· ${esc(x.provider_call_id||'')}</b></div>`);const outcomes=(report.results||[]).map(x=>`<div class="call-row"><span>${esc(x.received_at)} Â· ${esc(x.user_identifier||'Customer')}</span><b>${esc(x.sale_status||x.connectivity_status||'Call result')} Â· ${esc(x.call_summary||'No summary returned')}</b></div>`);$('callRows').innerHTML=[...outcomes,...queued].join('')||'No calls or results yet. Results appear here after Sarvam posts to the webhook.'}catch(e){$('callRows').textContent=e.message}}
-$('cartForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const data=Object.fromEntries(f.entries());data.cart_value=Number(data.cart_value);try{const result=await api('/api/carts',{method:'POST',body:JSON.stringify(data)});e.currentTarget.reset();$('cartFormStatus').textContent=`Saved ${result.cart_id}. Consent is off until explicitly confirmed.`;await loadCarts()}catch(err){$('cartFormStatus').textContent=err.message}};
-document.getElementById('callCartNow').onclick=async()=>{
-  const form=document.getElementById('cartForm');
-  if(!form.reportValidity())return;
+
+$('saveDemandManual').onclick = () => {
+  const text = $('demandText').value.trim();
+  if (!text) return toast('Please speak or type a customer demand request first.');
+  saveCapturedUtterance(text);
+};
+
+// Quick Demo Chips
+document.querySelectorAll('[data-example]').forEach(b => {
+  b.onclick = () => {
+    $('demandText').value = b.dataset.example;
+    saveCapturedUtterance(b.dataset.example);
+  };
+});
+
+// Demand Memory Loading
+async function loadDemand() {
+  try {
+    const d = await api('/api/demand/summary');
+    $('peopleCount').textContent = d.people;
+    $('signalCount').textContent = d.signals.length;
+    const top = d.products[0];
+    $('topProduct').textContent = top ? top.product : '—';
+    $('topCount').textContent = top ? `${top.people} shoppers · ${new Date(top.last_seen).toLocaleDateString()}` : 'no signals yet';
+    $('reportPeople').textContent = d.people;
+
+    if (top) {
+      $('reportTitle').textContent = `${top.product} is your largest inventory deficit.`;
+      $('reportText').textContent = `${top.people} customer requests went unmet. Review supplier reorder batch before tomorrow.`;
+    }
+
+    const rows = d.signals.map(s => `<tr>
+      <td><b>${esc(s.product)}</b></td>
+      <td><span class="tag pale">${s.people} shoppers</span></td>
+      <td>${esc(s.requested_quantity || 'Not specified')}</td>
+      <td>${esc(s.preference || 'Standard')}</td>
+      <td>${esc(s.location || 'Counter')}</td>
+      <td>${new Date(s.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+    </tr>`).join('');
+    $('demandRows').innerHTML = rows || '<tr><td class="empty" colspan="6">No unmet signals recorded yet. Speak a note above.</td></tr>';
+  } catch (e) {
+    $('demandRows').innerHTML = `<tr><td class="empty" colspan="6">${esc(e.message)}</td></tr>`;
+  }
+}
+
+$('readBrief').onclick = async () => {
+  try {
+    const d = await api('/api/demand/summary');
+    const top = d.products[0];
+    const text = top
+      ? `Today, ${d.people} customer requests went unmet in store. ${top.product} was the most requested item, with ${top.people} customer inquiries.`
+      : 'No unmet requests have been recorded today.';
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = $('locale').value;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    toast('Playing Daily Audio Brief…');
+  } catch (e) {
+    toast(e.message);
+  }
+};
+
+$('refreshSignals').onclick = loadDemand;
+
+// VIEW 2: Cart Recovery & Live Outbound Calling
+async function loadCarts() {
+  try {
+    carts = await api('/api/carts');
+    $('cartRows').innerHTML = carts.map(c => `<tr>
+      <td><b>${esc(c.customer_name)}</b></td>
+      <td>${esc(c.product)}</td>
+      <td>₹${Number(c.price).toLocaleString('en-IN')}</td>
+      <td>${c.opted_in ? '<span class="tag">OPTED IN</span>' : '<span class="tag gold">CONSENT REQUIRED</span>'}</td>
+      <td><span class="tag ${c.status === 'abandoned' ? 'high' : 'pale'}">${esc(c.status)}</span></td>
+      <td>
+        <button class="button secondary select-cart" data-id="${esc(c.id)}" style="padding:6px 10px;font-size:11px;">
+          Review & Dial ↗
+        </button>
+      </td>
+    </tr>`).join('') || '<tr><td colspan="6" class="empty">No carts in recovery queue.</td></tr>';
+
+    document.querySelectorAll('.select-cart').forEach(b => {
+      b.onclick = () => {
+        const cart = carts.find(x => x.id === b.dataset.id);
+        if (cart) {
+          const f = $('cartForm');
+          f.elements.customer_name.value = cart.customer_name;
+          f.elements.phone_e164.value = cart.phone;
+          f.elements.product_name.value = cart.product;
+          f.elements.cart_value.value = cart.price;
+          f.elements.discount_offer.value = cart.approved_offer || '10% off';
+          f.elements.details.value = cart.details || '';
+          f.elements.phone_e164.focus();
+          toast(`Loaded ${cart.customer_name}'s cart details into dialer.`);
+        }
+      };
+    });
+  } catch (e) {
+    $('cartRows').innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function loadCalls() {
+  try {
+    const [calls, report] = await Promise.all([api('/api/calls'), api('/api/sarvam/results')]);
+    const outcomes = (report.results || []).map(x => `<div class="call-row">
+      <span>${esc(x.received_at ? new Date(x.received_at).toLocaleTimeString() : 'Recent')} · ${esc(x.user_identifier || 'Customer')}</span>
+      <b>${esc(x.sale_status || x.connectivity_status || 'Call finished')} · ${esc(x.call_summary || x.grievance_note || 'Disposition logged')}</b>
+    </div>`);
+    const queued = calls.map(x => `<div class="call-row">
+      <span>Queued · ${esc(x.cart_id)} · ${new Date(x.created_at).toLocaleTimeString()}</span>
+      <b>${esc(x.status)} · ID: ${esc(x.provider_call_id || '')}</b>
+    </div>`);
+
+    $('callRows').innerHTML = [...outcomes, ...queued].join('') || 'No calls recorded yet. Place a call above.';
+  } catch (e) {
+    $('callRows').textContent = e.message;
+  }
+}
+
+$('fillDemoCart').onclick = () => {
+  const f = $('cartForm');
+  f.elements.customer_name.value = 'Asha Kumar';
+  f.elements.product_name.value = 'Indigo cotton kurta · Size M';
+  f.elements.cart_value.value = '1499';
+  f.elements.discount_offer.value = 'DEMO10: 10% off, ₹150 discount';
+  f.elements.past_purchases.value = '2 orders in last 6 months';
+  f.elements.details.value = '100% cotton; Indigo; Size M';
+  f.elements.phone_e164.focus();
+  $('cartFormStatus').textContent = 'Example loaded. Enter phone number to call.';
+};
+
+$('callCartNow').onclick = async () => {
+  const form = $('cartForm');
+  if (!form.reportValidity()) return;
+
   let rawPhone = form.elements.phone_e164.value.trim().replace(/[\s-]/g, '');
   if (!rawPhone.startsWith('+')) {
     if (rawPhone.length === 10) rawPhone = '+91' + rawPhone;
     else if (rawPhone.length === 12 && rawPhone.startsWith('91')) rawPhone = '+' + rawPhone;
   }
   form.elements.phone_e164.value = rawPhone;
-  document.getElementById('instantConsent').checked = true;
-  const data=Object.fromEntries(new FormData(form).entries());
-  data.cart_value=Number(data.cart_value);
-  data.customer_consented=true;
-  data.phone_e164=rawPhone;
-  try{
-    document.getElementById('cartFormStatus').textContent='Initiating call via Sarvam AI Voice Agent...';
-    const result=await api('/api/call-now',{method:'POST',body:JSON.stringify(data)});
-    document.getElementById('cartFormStatus').textContent=`Call initiated! Attempt ID: ${result.call_id}`;
-    toast(`Calling ${rawPhone}...`);
-    form.reset();
-    loadCarts();
-    loadCalls();
-  }catch(error){
-    document.getElementById('cartFormStatus').textContent=`Call error: ${error.message}`;
+  $('instantConsent').checked = true;
+
+  const data = Object.fromEntries(new FormData(form).entries());
+  data.cart_value = Number(data.cart_value);
+  data.customer_consented = true;
+  data.phone_e164 = rawPhone;
+
+  try {
+    $('cartFormStatus').textContent = 'Dialing via Sarvam AI Voice Agent…';
+    const result = await api('/api/call-now', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
+    $('cartFormStatus').textContent = `Call initiated! Sarvam Attempt ID: ${result.call_id}`;
+    toast(`Calling ${rawPhone} now…`);
+    await loadCarts();
+    await loadCalls();
+  } catch (error) {
+    $('cartFormStatus').textContent = `Call error: ${error.message}`;
     toast(error.message);
   }
 };
-document.getElementById('fillDemoCart').onclick=()=>{const f=document.getElementById('cartForm');f.elements.customer_name.value='Demo Customer';f.elements.product_name.value='Indigo cotton kurta · Size M';f.elements.cart_value.value='1499';f.elements.discount_offer.value='DEMO10: 10% off, ₹150 discount';f.elements.past_purchases.value='';f.elements.details.value='100% cotton; Indigo; Size M';f.elements.phone_e164.focus();document.getElementById('cartFormStatus').textContent='Example filled. Add an agreed phone number; this example has no consent.'};
-$('refreshSignals').onclick=loadDemand;$('refreshCarts').onclick=loadCarts;$('refreshCalls').onclick=loadCalls;health();loadDemand();
+
+$('cartForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.currentTarget);
+  const data = Object.fromEntries(f.entries());
+  data.cart_value = Number(data.cart_value);
+  try {
+    const res = await api('/api/carts', { method: 'POST', body: JSON.stringify(data) });
+    e.currentTarget.reset();
+    $('cartFormStatus').textContent = `Saved ${res.cart_id} to queue.`;
+    await loadCarts();
+  } catch (err) {
+    $('cartFormStatus').textContent = err.message;
+  }
+};
+
+$('refreshCarts').onclick = loadCarts;
+$('refreshCalls').onclick = loadCalls;
+
+// VIEW 3: Weekly Executive Intelligence & Visual Charts
+async function loadWeeklyReport() {
+  try {
+    const data = await api('/api/reports/weekly');
+    $('weeklyUnmetCount').textContent = data.kpis.unmet_customers;
+    $('weeklyMissingSKUs').textContent = data.kpis.missing_products;
+    $('weeklyLostRev').textContent = '₹' + data.kpis.est_lost_revenue.toLocaleString('en-IN');
+    $('weeklyRecoveredRev').textContent = '₹' + data.kpis.recovered_revenue.toLocaleString('en-IN');
+    weeklyAudioBrief = data.audio_brief;
+
+    // Render Bar Chart (Top 5 Missing In-Store Products)
+    const maxVal = Math.max(...data.top_chart.map(x => x.unmet_count), 1);
+    const barsHtml = data.top_chart.map(item => {
+      const pct = Math.round((item.unmet_count / maxVal) * 100);
+      return `<div class="bar-row">
+        <div class="bar-meta">
+          <span>${esc(item.product)}</span>
+          <span><b>${item.unmet_count} shoppers</b> <span style="color:#b91c1c;margin-left:6px;">₹${item.lost_value.toLocaleString('en-IN')} lost</span></span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${pct}%;"></div>
+        </div>
+      </div>`;
+    }).join('');
+    $('barChartContainer').innerHTML = barsHtml || '<p class="empty">No chart data yet.</p>';
+
+    // Render Donut/Chips Breakdown
+    const objHtml = data.objections.map(o => `<div class="donut-chip">
+      <b>${o.percentage}%</b>
+      <span>${esc(o.reason)}</span>
+      <div style="font-size:10px;color:var(--muted);margin-top:2px;">${o.count} requests</div>
+    </div>`).join('');
+    $('objectionsContainer').innerHTML = objHtml;
+
+    // Render Reorder Action Plan
+    const reorderRows = data.reorder_plan.map(r => `<tr>
+      <td><span class="tag ${r.priority === 'Critical' ? 'critical' : r.priority === 'High' ? 'high' : 'medium'}">${r.priority}</span></td>
+      <td><b>${esc(r.product)}</b></td>
+      <td>${r.unmet_requests} shoppers</td>
+      <td><b style="color:#14532d;">${r.recommended_batch} units</b></td>
+      <td>${esc(r.notes)}</td>
+    </tr>`).join('');
+    $('reorderPlanRows').innerHTML = reorderRows || '<tr><td colspan="5" class="empty">No restocking items needed.</td></tr>';
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+$('btnPlayWeeklyAudio').onclick = () => {
+  if (!weeklyAudioBrief) return toast('Weekly report is still loading…');
+  const u = new SpeechSynthesisUtterance(weeklyAudioBrief);
+  u.lang = $('locale').value;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+  toast('Playing Weekly Audio Brief…');
+};
+
+$('btnPrintWeeklyPDF').onclick = () => window.print();
+$('btnRefreshWeekly').onclick = loadWeeklyReport;
+
+// VIEW 4: Data Vault & Audit Trail
+async function loadVault() {
+  try {
+    const v = await api('/api/vault');
+    $('vaultDemandRows').innerHTML = v.counter_signals.map(s => `<tr>
+      <td>#${s.id}</td>
+      <td><b>${esc(s.product)}</b></td>
+      <td>${s.people}</td>
+      <td>${esc(s.preference || 'Standard')}</td>
+      <td>${new Date(s.captured_at).toLocaleString()}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="empty">No records.</td></tr>';
+
+    $('vaultCallRows').innerHTML = (v.webhook_results || []).map(w => `<tr>
+      <td>${new Date(w.received_at).toLocaleTimeString()}</td>
+      <td><b>${esc(w.user_identifier || 'Customer')}</b><br><small>${esc(w.user_phone_number || '')}</small></td>
+      <td><span class="tag ${w.connectivity_status === 'answered' ? 'pale' : 'high'}">${esc(w.connectivity_status || 'completed')}</span></td>
+      <td>${esc(w.call_summary || w.grievance_note || 'Completed')}</td>
+    </tr>`).join('') || '<tr><td colspan="4" class="empty">No call results yet. Place a call from Cart Recovery.</td></tr>';
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+$('refreshVault').onclick = loadVault;
+
+// Boot
+checkHealth();
+loadDemand();
+initHandsFreeVoice();

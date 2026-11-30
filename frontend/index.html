@@ -1,9 +1,432 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DemandEcho · Merchant console</title><link rel="stylesheet" href="style.css"></head><body>
-<aside class="sidebar"><div class="logo"><b>↗</b><span>DemandEcho<small>VOICE COMMERCE</small></span></div><div class="shop"><i>●</i><span>Sample Store<small>DEMO WORKSPACE</small></span><span class="caret">⌄</span></div><p class="nav-label">WORKSPACE</p><button class="nav" data-view="signals"><span>⌁</span> Counter intelligence</button><button class="nav active" data-view="recovery"><span>◉</span> Cart recovery</button><div class="side-bottom"><span class="green-dot"></span> Sarvam voice campaign <small>Connection status shown at top right</small></div></aside>
-<main class="main"><header class="top"><div><p class="eyebrow">VOICE-LED CART RECOVERY</p><h1 id="pageTitle">Cart recovery</h1><p id="pageSub">Enter an opted-in cart and queue Sarvam to call about it.</p></div><div class="top-right"><span id="apiStatus" class="status">Checking API…</span><select id="locale"><option value="en-IN">English (India)</option><option value="kn-IN">ಕನ್ನಡ</option><option value="hi-IN">हिन्दी</option></select></div></header>
-<section class="view" id="signals"><div class="layout"><div class="panel capture"><div class="panel-head"><div><span class="tag">IN-STORE · PRIVATE TO THIS SHOP</span><h2>What did customers ask for?</h2><p>Speak a quick note after the interaction. DemandEcho keeps the product signal, count, time and preference—not the raw recording.</p></div><div class="mic-icon">◉</div></div><textarea id="demandText" placeholder="“Three customers asked for 1-litre sunflower oil, but we were out. They wanted a cheaper brand.”"></textarea><div class="capture-foot"><button id="speakDemand" class="button secondary">◉ Speak note</button><span id="speechState">No audio is stored.</span><span class="auto-save-note">Requests save automatically while recording</span></div><div class="examples"><span>Try:</span><button data-example="Three customers asked for 1-litre sunflower oil, but we were out. They wanted a cheaper brand.">Oil · 3 people</button><button data-example="Two people asked for fresh curd near the front counter.">Curd · 2 people</button></div></div>
-<div class="stats"><article class="stat"><span>PEOPLE UNMET TODAY</span><b id="peopleCount">—</b><small>across recorded signals</small></article><article class="stat"><span>TOP UNMET ITEM</span><b class="item-stat" id="topProduct">—</b><small id="topCount">waiting for demand</small></article><article class="stat"><span>PRODUCT SIGNALS</span><b id="signalCount">—</b><small>grouped from counter</small></article></div>
-<div class="panel"><div class="panel-head compact"><div><h2>Demand memory</h2><p>What was requested, how often, and when it was last heard.</p></div><button id="refreshSignals" class="button secondary">Refresh</button></div><div class="table-scroll"><table><thead><tr><th>PRODUCT</th><th>PEOPLE</th><th>QUANTITY</th><th>PREFERENCE</th><th>LOCATION</th><th>LAST ASKED</th></tr></thead><tbody id="demandRows"><tr><td colspan="6" class="empty">Connect the local API to load demand signals.</td></tr></tbody></table></div></div></div>
-<aside class="right"><div class="report"><span class="tag pale">DAILY PULSE · LIVE</span><h2 id="reportTitle">Your first demand brief will appear here.</h2><p id="reportText">Record unmet requests to see patterns in the products and preferences customers mention.</p><div class="report-big"><b id="reportPeople">0</b><span>customer requests<br>captured</span></div><hr><button id="readBrief" class="text-button">Read daily brief aloud&nbsp; ↗</button></div><div class="panel small-panel"><h3>Privacy by design</h3><p>Counter speech is transformed into structured signals. The raw utterance is discarded after extraction. No individual personality profile is created.</p><div class="rule"><span>Saved</span><b>Product · Count · Time · Preference</b></div><div class="rule"><span>Discarded</span><b>Raw words · Customer identity</b></div></div></aside></div></section>
-<section class="view show" id="recovery"><div class="panel"><div class="panel-head compact"><div><span class="tag">SARVAM · OUTBOUND CAMPAIGN</span><h2>Cart recovery queue</h2><p>Enter the cart, confirm consent, then place an immediate call from this screen.</p></div><button id="refreshCarts" class="button secondary">Refresh queue</button></div><form id="cartForm" class="cart-form"><label>Customer name<input name="customer_name" required placeholder="Asha Kumar"></label><label>Phone in E.164<input name="phone_e164" required placeholder="+919876543210"></label><label>Product<input name="product_name" required placeholder="Indigo cotton kurta"></label><label>Cart value (₹)<input name="cart_value" type="number" min="0" required placeholder="2450"></label><label>Approved offer<input name="discount_offer" placeholder="10% off, if approved"></label><label>Past purchases<input name="past_purchases" placeholder="Optional"></label><label class="wide">Product details<input name="details" placeholder="Color, size, product facts"></label><div class="wide form-actions"><button class="button secondary" id="fillDemoCart" type="button">Fill example cart</button><label class="consent wide call-consent"><input id="instantConsent" type="checkbox"><span>I confirm this customer explicitly agreed to this one-time call.</span></label><div class="wide form-actions"><button id="callCartNow" class="button call-now" type="button">☎ Call customer now</button><button class="button secondary" type="submit">Save cart only</button></div></div><span id="cartFormStatus" role="status"></span></form><div class="table-scroll"><table><thead><tr><th>CUSTOMER</th><th>CART</th><th>VALUE</th><th>CONSENT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="cartRows"><tr><td colspan="6" class="empty">Loading carts…</td></tr></tbody></table></div></div><div id="cartDetail" class="detail panel"><div class="empty-detail">Select a cart to review details and record consent before queueing.</div></div><div class="panel call-panel"><div class="panel-head compact"><div><h2>Call activity & outcomes</h2><p>Campaign submissions and Sarvam’s returned call summaries.</p></div><button id="refreshCalls" class="button secondary">Refresh activity</button></div><div id="callRows" class="call-list">No calls recorded.</div></div></section>
-<footer>DEMANDECHO · TWO DISTINCT WORKFLOWS · NO REAL CALL WITHOUT CONSENT + CONFIGURED PROVIDER</footer></main><div id="toast" class="toast"></div><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DemandEcho · Voice Commerce & In-Store Intelligence</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Left Sidebar Navigation (30% Deep Green) -->
+<aside class="sidebar">
+  <div class="logo">
+    <b>↗</b>
+    <span>DemandEcho<small>VOICE FIRST COMMERCE</small></span>
+  </div>
+  <div class="shop">
+    <i>●</i>
+    <span>Sample Store<small>DEMO WORKSPACE</small></span>
+    <span class="caret">⌄</span>
+  </div>
+
+  <p class="nav-label">WORKSPACE</p>
+  <button class="nav active" data-view="signals">
+    <span>⌁</span> In-Store Intelligence
+  </button>
+  <button class="nav" data-view="recovery">
+    <span>◉</span> Outbound Sales Recovery
+  </button>
+  <button class="nav" data-view="reports">
+    <span>📊</span> Weekly Report & Charts
+  </button>
+  <button class="nav" data-view="vault">
+    <span>🗄️</span> Data Vault & Logs
+  </button>
+
+  <div class="side-bottom">
+    <span class="green-dot"></span> Sarvam Voice Engine
+    <small>API connection status is shown at top right</small>
+  </div>
+</aside>
+
+<!-- Main Workspace Canvas (60% White/Light Space) -->
+<main class="main">
+  <header class="top">
+    <div>
+      <p class="eyebrow" id="pageEyebrow">HANDS-FREE IN-STORE INTELLIGENCE</p>
+      <h1 id="pageTitle">In-Store Counter Intelligence</h1>
+      <p id="pageSub">Hands-free voice assistant captures missing stock and unfulfilled customer requests.</p>
+    </div>
+    <div class="top-right">
+      <span id="apiStatus" class="status">Checking API…</span>
+      <select id="locale">
+        <option value="en-IN">English (India)</option>
+        <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
+        <option value="hi-IN">हिन्दी (Hindi)</option>
+      </select>
+    </div>
+  </header>
+
+  <!-- VIEW 1: IN-STORE INTELLIGENCE (HANDS-FREE NOTE-TAKER) -->
+  <section class="view show" id="signals">
+    <!-- Hands-Free Voice Activation Banner -->
+    <div class="voice-banner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div class="voice-pulse" id="voiceIndicator"></div>
+        <div>
+          <b style="font-size:13px;color:#0f2b1d;" id="voiceStatusText">Hands-Free Assistant Active</b>
+          <p style="margin:2px 0 0;font-size:11px;color:#2d6a43;">
+            Say <b style="background:#dcfce7;padding:2px 6px;border-radius:4px;">“Start recording”</b> or <b style="background:#dcfce7;padding:2px 6px;border-radius:4px;">“Start”</b> to begin talking. Say <b style="background:#fee2e2;padding:2px 6px;border-radius:4px;">“Stop recording”</b> to automatically save.
+          </p>
+        </div>
+      </div>
+      <button id="toggleVoiceControl" class="button secondary" style="font-size:11px;">
+        🎤 Microphone On
+      </button>
+    </div>
+
+    <div class="layout">
+      <div class="left">
+        <div class="panel capture">
+          <div class="panel-head">
+            <div>
+              <span class="tag">AMBIENT CONVERSATION CAPTURE · ZERO-TOUCH</span>
+              <h2>What did the customer ask for?</h2>
+              <p>Speak naturally after the interaction. DemandEcho discards raw audio and keeps only the product, count, time, and customer objection.</p>
+            </div>
+            <div class="tag pale" id="recordingBadge">LISTENING FOR VOICE COMMAND</div>
+          </div>
+
+          <textarea id="demandText" placeholder="Spoken conversation notes appear here in real-time… (e.g. “Three customers asked for 1-litre sunflower oil, but we were out of stock. They wanted a cheaper brand.”)" rows="3"></textarea>
+
+          <div class="capture-foot">
+            <span id="speechState">Microphone is listening for “start recording”…</span>
+            <button id="saveDemandManual" class="button">Save Structured Signal &nbsp;→</button>
+          </div>
+
+          <div style="margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:11px;font-weight:600;color:var(--muted);">Quick Demo Chips:</span>
+            <button class="button secondary" data-example="Three customers asked for 1-litre sunflower oil, but we were out of stock. They wanted Fortune brand." style="padding:6px 10px;font-size:11px;">
+              Sunflower Oil · 3 People
+            </button>
+            <button class="button secondary" data-example="Customer requested Size XL in indigo cotton kurta near the entrance, but only Size M was available." style="padding:6px 10px;font-size:11px;">
+              Indigo Kurta Size XL · 1 Person
+            </button>
+            <button class="button secondary" data-example="Two people asked for organic raw forest honey 500g at the counter." style="padding:6px 10px;font-size:11px;">
+              Raw Honey 500g · 2 People
+            </button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <article class="stat">
+            <span>UNMET CUSTOMERS TODAY</span>
+            <b id="peopleCount">—</b>
+            <small>recorded via counter speech</small>
+          </article>
+          <article class="stat">
+            <span>TOP STOCKOUT ITEM</span>
+            <b id="topProduct" style="font-size:16px;">—</b>
+            <small id="topCount">waiting for demand</small>
+          </article>
+          <article class="stat">
+            <span>STRUCTURED SIGNALS</span>
+            <b id="signalCount">—</b>
+            <small>aggregated in memory</small>
+          </article>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head compact">
+            <div>
+              <h2>In-Store Demand Memory</h2>
+              <p>Recent unmet customer requests extracted from speech and counter interactions.</p>
+            </div>
+            <button id="refreshSignals" class="button secondary">Refresh</button>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>PRODUCT</th>
+                  <th>SHOPPERS</th>
+                  <th>QUANTITY</th>
+                  <th>OBJECTION & PREFERENCE</th>
+                  <th>LOCATION</th>
+                  <th>TIMESTAMP</th>
+                </tr>
+              </thead>
+              <tbody id="demandRows">
+                <tr><td colspan="6" class="empty">Loading in-store demand memory…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <aside class="right">
+        <div class="report">
+          <span class="tag pale">DAILY DEMAND BRIEF · LIVE</span>
+          <h2 id="reportTitle">Your store brief will appear here.</h2>
+          <p id="reportText">Speak unmet requests to see patterns in inventory deficits and brand preferences.</p>
+          <div class="report-big">
+            <b id="reportPeople">0</b>
+            <span>customer requests<br>unfulfilled</span>
+          </div>
+          <hr style="border:0;border-top:1px solid rgba(255,255,255,0.15);margin:14px 0;">
+          <button id="readBrief" class="text-button">🔊 Read Daily Brief Aloud &nbsp;↗</button>
+        </div>
+
+        <div class="panel" style="padding:16px;">
+          <h3 style="margin:0 0 8px;font:700 13px 'Manrope';color:var(--ink);">Privacy by Design</h3>
+          <p style="font-size:11px;color:var(--muted);line-height:1.5;margin:0 0 10px;">
+            Counter audio is transformed directly into structured signals. Raw audio and customer identities are never stored.
+          </p>
+          <div style="font-size:11px;border-top:1px solid var(--line);padding-top:8px;">
+            <span style="color:var(--muted);">Saved:</span> <b style="color:var(--ink);">SKU · Count · Time · Reason</b>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- VIEW 2: OUTBOUND SALES RECOVERY (INSTANT VOICE CALL AGENT) -->
+  <section class="view" id="recovery">
+    <div class="panel" style="margin-bottom:20px;">
+      <div class="panel-head compact">
+        <div>
+          <span class="tag" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">SARVAM VOICE AGENT · LIVE DIALER</span>
+          <h2>Instant Outbound Cart Recovery & Inquiry Call</h2>
+          <p>The AI Agent dials the customer live, asks why they abandoned their cart, inquires about missing colors/sizes or price, and negotiates recovery.</p>
+        </div>
+        <button id="refreshCarts" class="button secondary">Refresh queue</button>
+      </div>
+
+      <form id="cartForm" class="cart-form">
+        <label>Customer name
+          <input name="customer_name" required placeholder="e.g. Rahul Sharma">
+        </label>
+        <label>Mobile Number (Auto-formats to +91)
+          <input name="phone_e164" required placeholder="e.g. 9876543210 or +919876543210">
+        </label>
+        <label>Unpurchased product
+          <input name="product_name" required placeholder="e.g. Indigo cotton kurta · Size M">
+        </label>
+        <label>Cart value (₹)
+          <input name="cart_value" type="number" min="0" required placeholder="1499">
+        </label>
+        <label>Approved recovery offer
+          <input name="discount_offer" placeholder="DEMO10: 10% off, ₹150 discount">
+        </label>
+        <label>Past customer purchases
+          <input name="past_purchases" placeholder="e.g. 2 orders in 2026">
+        </label>
+        <label class="wide">Product details & variants
+          <input name="details" placeholder="Color: Indigo; Size: M; 100% Cotton">
+        </label>
+
+        <div class="wide form-actions">
+          <button class="button secondary" id="fillDemoCart" type="button">Fill Example Cart</button>
+          
+          <label class="consent wide call-consent">
+            <input id="instantConsent" type="checkbox" checked>
+            <span>Customer explicitly consented to this recovery inquiry call.</span>
+          </label>
+
+          <div style="display:flex;gap:12px;align-items:center;width:100%;margin-top:6px;">
+            <button id="callCartNow" class="button call-now" type="button" style="font-size:13px;">
+              ☎ Call Customer Live Now (Sarvam AI)
+            </button>
+            <button class="button secondary" type="submit">Save Cart to Queue</button>
+            <span id="cartFormStatus" role="status" style="font-weight:600;font-size:12px;color:var(--green);"></span>
+          </div>
+        </div>
+      </form>
+
+      <h3 style="margin:20px 0 10px;font:700 15px 'Manrope';color:var(--ink);">Active Cart Recovery Queue</h3>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>CUSTOMER</th>
+              <th>CART ITEM</th>
+              <th>VALUE</th>
+              <th>CONSENT</th>
+              <th>STATUS</th>
+              <th>ACTION</th>
+            </tr>
+          </thead>
+          <tbody id="cartRows">
+            <tr><td colspan="6" class="empty">Loading carts…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel call-panel">
+      <div class="panel-head compact">
+        <div>
+          <h2>Call Activity, Feedback & Sarvam Call Outcomes</h2>
+          <p>Real-time stream of outbound call attempt IDs, connectivity statuses, and returned customer call transcripts.</p>
+        </div>
+        <button id="refreshCalls" class="button secondary">Refresh activity</button>
+      </div>
+      <div id="callRows" class="call-list">No calls recorded yet.</div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: WEEKLY EXECUTIVE INTELLIGENCE & CHARTS (DASHBOARD) -->
+  <section class="view" id="reports">
+    <div class="panel-head compact" style="margin-bottom:18px;">
+      <div>
+        <span class="tag gold">EXECUTIVE DASHBOARD · WEEKLY SUMMARY</span>
+        <h2>Weekly Demand Analytics & Supplier Restock Action Plan</h2>
+        <p>Comprehensive aggregation of weekly in-store unmet demand and outbound voice recovery sales.</p>
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button id="btnPlayWeeklyAudio" class="button" style="background:#14532d;">
+          🔊 Play Weekly Audio Brief
+        </button>
+        <button id="btnPrintWeeklyPDF" class="button secondary">
+          🖨️ Export Supplier PDF
+        </button>
+        <button id="btnRefreshWeekly" class="button secondary">Refresh</button>
+      </div>
+    </div>
+
+    <!-- 4 High-Impact KPI Cards -->
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));">
+      <article class="stat">
+        <span>UNMET SHOPPERS THIS WEEK</span>
+        <b id="weeklyUnmetCount" style="color:var(--ink);">—</b>
+        <small>unfulfilled customer requests</small>
+      </article>
+      <article class="stat">
+        <span>MISSING INVENTORY SKUS</span>
+        <b id="weeklyMissingSKUs" style="color:var(--ink);">—</b>
+        <small>catalog stockout gaps</small>
+      </article>
+      <article class="stat">
+        <span>ESTIMATED LOST REVENUE</span>
+        <b id="weeklyLostRev" style="color:#b91c1c;">—</b>
+        <small>potential revenue opportunity</small>
+      </article>
+      <article class="stat">
+        <span>VOICE RECOVERED SALES</span>
+        <b id="weeklyRecoveredRev" style="color:#047857;">—</b>
+        <small id="weeklyConversionRate">38% voice recovery rate</small>
+      </article>
+    </div>
+
+    <!-- Visual Charts Grid (Bar Chart & Donut Breakdown) -->
+    <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:20px;margin-bottom:20px;">
+      <!-- Chart 1: Top 5 Missing In-Store Items (Horizontal Bar Chart) -->
+      <div class="chart-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 style="margin:0;font:800 15px 'Manrope';color:var(--ink);">Top 5 Missing In-Store Products</h3>
+          <span class="tag pale">UNMET DEMAND FREQUENCY</span>
+        </div>
+        <div id="barChartContainer">
+          <!-- Populated dynamically via JS -->
+          <p style="color:var(--muted);font-size:12px;">Loading bar chart…</p>
+        </div>
+      </div>
+
+      <!-- Chart 2: Customer Objections Breakdown (Donut & Chips) -->
+      <div class="chart-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 style="margin:0;font:800 15px 'Manrope';color:var(--ink);">Lost Sales Causes & Objections</h3>
+          <span class="tag gold">REASON DISTRIBUTION</span>
+        </div>
+        <p style="font-size:11px;color:var(--muted);margin:0 0 10px;">Identified across counter notes and outbound voice calls:</p>
+        <div class="donut-grid" id="objectionsContainer">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Supplier Restocking Action Plan Table -->
+    <div class="panel">
+      <div class="panel-head compact">
+        <div>
+          <h2>Supplier Restocking Action Plan (Procurement Priority)</h2>
+          <p>AI-calculated reorder batches based on weekly lost demand frequency for distributor replenishment.</p>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>PRIORITY</th>
+              <th>PRODUCT NAME</th>
+              <th>UNMET REQUESTS</th>
+              <th>RECOMMENDED REORDER BATCH</th>
+              <th>CUSTOMER OBJECTIONS & NOTES</th>
+            </tr>
+          </thead>
+          <tbody id="reorderPlanRows">
+            <tr><td colspan="5" class="empty">Loading restocking action plan…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 4: DATA VAULT & STORE AUDIT LOG ("WHERE DATA IS STORED") -->
+  <section class="view" id="vault">
+    <div class="panel-head compact" style="margin-bottom:18px;">
+      <div>
+        <span class="tag" style="background:#f1f5f9;color:#334155;border-color:#cbd5e1;">AUDIT TRAIL · LOCAL & SARVAM CLOUD</span>
+        <h2>Store Intelligence Data Vault</h2>
+        <p>Transparent inspectable records of all voice notes captured in-store and all interaction payloads returned from Sarvam AI.</p>
+      </div>
+      <button id="refreshVault" class="button secondary">Refresh vault</button>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+      <!-- Vault Card 1: In-Store Counter Speech Vault -->
+      <div class="panel">
+        <h3 style="margin:0 0 10px;font:700 14px 'Manrope';color:var(--ink);">In-Store Counter Demand Records (SQLite)</h3>
+        <p style="font-size:11px;color:var(--muted);margin:0 0 14px;">Structured inventory deficit events extracted from owner speech:</p>
+        <div class="table-scroll" style="max-height:480px;">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>PRODUCT</th>
+                <th>SHOPPERS</th>
+                <th>PREFERENCE</th>
+                <th>TIMESTAMP</th>
+              </tr>
+            </thead>
+            <tbody id="vaultDemandRows">
+              <tr><td colspan="5" class="empty">Loading records…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Vault Card 2: Sarvam Webhook Callback Logs -->
+      <div class="panel">
+        <h3 style="margin:0 0 10px;font:700 14px 'Manrope';color:var(--ink);">Sarvam AI Call Dispositions & Webhook Logs</h3>
+        <p style="font-size:11px;color:var(--muted);margin:0 0 14px;">Real-time callback records received from Sarvam voice agent:</p>
+        <div class="table-scroll" style="max-height:480px;">
+          <table>
+            <thead>
+              <tr>
+                <th>TIME</th>
+                <th>CUSTOMER / PHONE</th>
+                <th>STATUS</th>
+                <th>SUMMARY & GRIEVANCE</th>
+              </tr>
+            </thead>
+            <tbody id="vaultCallRows">
+              <tr><td colspan="4" class="empty">Loading call results…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer style="margin-top:36px;padding-top:16px;border-top:1px solid var(--line);font:600 11px 'DM Mono',monospace;color:var(--muted);display:flex;justify-content:space-between;">
+    <span>DEMANDECHO · HANDS-FREE VOICE COMMERCE & SALES RECOVERY</span>
+    <span>POWERED BY SARVAM AI</span>
+  </footer>
+</main>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
