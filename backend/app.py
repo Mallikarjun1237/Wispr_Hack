@@ -162,6 +162,7 @@ def health():
     return {
         "ok": True,
         "outbound_calls_enabled": configured and enabled,
+        "voice_configured": configured,
         "sarvam_configured": configured,
         "instant_calls_enabled": enabled,
         "mode": "demo_simulated" if demo_mode else ("telephony" if has_telephony else ("campaign" if has_campaign else "unconfigured")),
@@ -352,10 +353,10 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
         }
         id_key = "cohort_id"
     else:
-        raise HTTPException(503, "Sarvam is not configured. Provide either (SARVAM_CONNECTION_ID + SARVAM_AGENT_PHONE_NUMBER) or SARVAM_CAMPAIGN_ID in Render.")
+        raise HTTPException(503, "Telephony voice engine is not configured. Telephony credentials missing in Render.")
 
     if not api_key:
-        raise HTTPException(503, "SARVAM_API_KEY is missing in Render environment variables.")
+        raise HTTPException(503, "Telephony API key is missing in Render environment variables.")
 
     req = urllib.request.Request(
         url,
@@ -373,19 +374,19 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
             err_msg = e.read().decode(errors="ignore")
         except Exception:
             err_msg = str(e)
-        raise HTTPException(502, f"Sarvam API rejected the call ({e.code}): {err_msg}") from e
+        raise HTTPException(502, f"Voice telephony API rejected the call ({e.code}): {err_msg}") from e
     except Exception as e:
-        raise HTTPException(502, f"Could not reach Sarvam: {str(e)}") from e
+        raise HTTPException(502, f"Could not reach voice telephony engine: {str(e)}") from e
 
     call_id = result.get(id_key) or result.get("attempt_id") or result.get("cohort_id")
     if not call_id:
-        raise HTTPException(502, f"Sarvam did not return a call ID: {json.dumps(result)}")
+        raise HTTPException(502, f"Voice engine did not return a call ID: {json.dumps(result)}")
 
     created_at = datetime.now(timezone.utc).isoformat()
     with db() as c:
         c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at,outcome) VALUES(?,?,?,?,?)",
                   (cart_id, call_id, result.get("status", "calling"), created_at, json.dumps(result)))
-    return {"call_id": call_id, "status": "calling", "note": "Sarvam outbound call initiated successfully."}
+    return {"call_id": call_id, "status": "calling", "note": "Outbound voice recovery call initiated successfully."}
 
 
 @app.post("/api/call-now")
@@ -462,7 +463,7 @@ def weekly_report():
         f"Weekly Store Demand Brief: Over the past 7 days, your store recorded {total_unmet} unmet customer requests "
         f"across {missing_items_count} distinct items, resulting in an estimated ₹{est_lost:,} in lost revenue opportunity. "
         f"Your highest priority inventory gap is {top_name}. "
-        f"Your Sarvam autonomous voice agent engaged abandoned cart customers and recovered ₹{recovered_rev:,} in sales."
+        f"Your autonomous voice agent engaged abandoned cart customers and recovered ₹{recovered_rev:,} in sales."
     )
 
     return {

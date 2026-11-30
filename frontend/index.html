@@ -35,7 +35,7 @@
   </button>
 
   <div class="side-bottom">
-    <span class="green-dot"></span> Sarvam Voice Engine
+    <span class="green-dot"></span> Autonomous Voice Engine
     <small>API connection status is shown at top right</small>
   </div>
 </aside>
@@ -50,25 +50,38 @@
     </div>
     <div class="top-right">
       <span id="apiStatus" class="status">Checking API…</span>
-      <select id="locale">
+      <select id="locale" title="Voice Interaction Language">
         <option value="en-IN">English (India)</option>
-        <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
         <option value="hi-IN">हिन्दी (Hindi)</option>
+        <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
+        <option value="te-IN">తెలుగు (Telugu)</option>
+        <option value="ta-IN">தமிழ் (Tamil)</option>
       </select>
     </div>
   </header>
 
   <!-- VIEW 1: IN-STORE INTELLIGENCE (HANDS-FREE NOTE-TAKER) -->
   <section class="view show" id="signals">
-    <!-- Hands-Free Voice Activation Banner -->
+    <!-- Hands-Free Voice Activation Banner with Live Waveform -->
     <div class="voice-banner">
-      <div style="display:flex;align-items:center;gap:12px;">
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
         <div class="voice-pulse" id="voiceIndicator"></div>
         <div>
           <b style="font-size:13px;color:#0f2b1d;" id="voiceStatusText">Hands-Free Assistant Active</b>
           <p style="margin:2px 0 0;font-size:11px;color:#2d6a43;">
-            Say <b style="background:#dcfce7;padding:2px 6px;border-radius:4px;">“Start recording”</b> or <b style="background:#dcfce7;padding:2px 6px;border-radius:4px;">“Start”</b> to begin talking. Say <b style="background:#fee2e2;padding:2px 6px;border-radius:4px;">“Stop recording”</b> to automatically save.
+            Say <b style="background:#dcfce7;padding:2px 6px;border-radius:4px;">“Start recording” / “शुरू करो”</b> to talk. Say <b style="background:#fee2e2;padding:2px 6px;border-radius:4px;">“Stop recording” / “बंद करो”</b> to save.
           </p>
+        </div>
+        <div class="waveform" id="waveform" title="Live Voice Equalizer">
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
         </div>
       </div>
       <button id="toggleVoiceControl" class="button secondary" style="font-size:11px;">
@@ -90,7 +103,12 @@
 
           <textarea id="demandText" placeholder="Spoken conversation notes appear here in real-time… (e.g. “Three customers asked for 1-litre sunflower oil, but we were out of stock. They wanted a cheaper brand.”)" rows="3"></textarea>
 
-          <div class="capture-foot">
+          <div class="indic-commands">
+            <span class="cmd-pill"><b>Wake Words:</b> “start recording” · “शुरू करो” · “ಶುರು ಮಾಡಿ” · “ప్రారంభించు”</span>
+            <span class="cmd-pill"><b>Save Words:</b> “stop recording” · “बंद करो” · “ನಿಲ್” · “ఆపు”</span>
+          </div>
+
+          <div class="capture-foot" style="margin-top:12px;">
             <span id="speechState">Microphone is listening for “start recording”…</span>
             <button id="saveDemandManual" class="button">Save Structured Signal &nbsp;→</button>
           </div>
@@ -186,7 +204,7 @@
     <div class="panel" style="margin-bottom:20px;">
       <div class="panel-head compact">
         <div>
-          <span class="tag" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">SARVAM VOICE AGENT · LIVE DIALER</span>
+          <span class="tag" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">AUTONOMOUS VOICE AGENT · LIVE DIALER</span>
           <h2>Instant Outbound Cart Recovery & Inquiry Call</h2>
           <p>The AI Agent dials the customer live, asks why they abandoned their cart, inquires about missing colors/sizes or price, and negotiates recovery.</p>
         </div>
@@ -226,7 +244,7 @@
 
           <div style="display:flex;gap:12px;align-items:center;width:100%;margin-top:6px;">
             <button id="callCartNow" class="button call-now" type="button" style="font-size:13px;">
-              ☎ Call Customer Live Now (Sarvam AI)
+              ☎ Call Customer Live Now (Voice AI)
             </button>
             <button class="button secondary" type="submit">Save Cart to Queue</button>
             <span id="cartFormStatus" role="status" style="font-weight:600;font-size:12px;color:var(--green);"></span>
@@ -257,8 +275,8 @@
     <div class="panel call-panel">
       <div class="panel-head compact">
         <div>
-          <h2>Call Activity, Feedback & Sarvam Call Outcomes</h2>
-          <p>Real-time stream of outbound call attempt IDs, connectivity statuses, and returned customer call transcripts.</p>
+          <h2>Call Activity, Customer Sentiment & Dialogue Outcomes</h2>
+          <p>Real-time stream of outbound call attempt IDs, customer sentiment progress, and interactive dialogue transcripts.</p>
         </div>
         <button id="refreshCalls" class="button secondary">Refresh activity</button>
       </div>
@@ -367,9 +385,9 @@
   <section class="view" id="vault">
     <div class="panel-head compact" style="margin-bottom:18px;">
       <div>
-        <span class="tag" style="background:#f1f5f9;color:#334155;border-color:#cbd5e1;">AUDIT TRAIL · LOCAL & SARVAM CLOUD</span>
+        <span class="tag" style="background:#f1f5f9;color:#334155;border-color:#cbd5e1;">AUDIT TRAIL · LOCAL & TELEPHONY CLOUD</span>
         <h2>Store Intelligence Data Vault</h2>
-        <p>Transparent inspectable records of all voice notes captured in-store and all interaction payloads returned from Sarvam AI.</p>
+        <p>Transparent inspectable records of all voice notes captured in-store and all interaction payloads returned from the voice engine.</p>
       </div>
       <button id="refreshVault" class="button secondary">Refresh vault</button>
     </div>
@@ -397,10 +415,10 @@
         </div>
       </div>
 
-      <!-- Vault Card 2: Sarvam Webhook Callback Logs -->
+      <!-- Vault Card 2: Telephony Webhook Callback Logs -->
       <div class="panel">
-        <h3 style="margin:0 0 10px;font:700 14px 'Manrope';color:var(--ink);">Sarvam AI Call Dispositions & Webhook Logs</h3>
-        <p style="font-size:11px;color:var(--muted);margin:0 0 14px;">Real-time callback records received from Sarvam voice agent:</p>
+        <h3 style="margin:0 0 10px;font:700 14px 'Manrope';color:var(--ink);">Outbound Call Dispositions & Telephony Webhook Logs</h3>
+        <p style="font-size:11px;color:var(--muted);margin:0 0 14px;">Real-time callback records received from the autonomous voice agent:</p>
         <div class="table-scroll" style="max-height:480px;">
           <table>
             <thead>
@@ -422,9 +440,37 @@
 
   <footer style="margin-top:36px;padding-top:16px;border-top:1px solid var(--line);font:600 11px 'DM Mono',monospace;color:var(--muted);display:flex;justify-content:space-between;">
     <span>DEMANDECHO · HANDS-FREE VOICE COMMERCE & SALES RECOVERY</span>
-    <span>POWERED BY SARVAM AI</span>
+    <span>INTELLIGENT VOICE COMMERCE ENGINE</span>
   </footer>
 </main>
+
+<!-- Interactive Call Dialogue & Sentiment Inspector Modal -->
+<div id="dialogueModal" class="modal-overlay" style="display:none;">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <span class="tag pale" id="modalTag">VOICE RECOVERY CALL · DIALOGUE INSPECTOR</span>
+        <h2 id="modalTitle" style="margin:6px 0 2px;font:800 18px 'Manrope';color:var(--ink);">Customer Conversation & Sentiment</h2>
+        <p id="modalSub" style="margin:0;font-size:12px;color:var(--muted);">Turn-by-turn dialogue, customer sentiment progression, and offer resolution.</p>
+      </div>
+      <button id="closeModal" class="modal-close" title="Close inspector">✕</button>
+    </div>
+
+    <!-- Sentiment Journey -->
+    <div class="sentiment-box">
+      <span class="sentiment-label">CUSTOMER SENTIMENT JOURNEY:</span>
+      <div class="sentiment-steps" id="modalSentimentSteps"></div>
+    </div>
+
+    <!-- Dialogue Bubble Stream -->
+    <div class="dialogue-stream" id="modalDialogueStream"></div>
+
+    <div class="modal-foot">
+      <div id="modalMeta" style="font-size:11px;color:var(--muted);"></div>
+      <button class="button secondary" id="modalCloseBtn">Close Inspector</button>
+    </div>
+  </div>
+</div>
 
 <div id="toast" class="toast"></div>
 <script src="app.js"></script>
