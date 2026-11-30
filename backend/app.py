@@ -130,10 +130,21 @@ def extract_signal(text: str):
 
 @app.get("/api/health")
 def health():
-    required = ("SARVAM_API_KEY", "SARVAM_ORG_ID", "SARVAM_WORKSPACE_ID", "SARVAM_AGENT_ID", "SARVAM_APP_VERSION", "SARVAM_CONNECTION_ID", "SARVAM_AGENT_PHONE_NUMBER")
-    configured = all(os.getenv(k) for k in required)
-    enabled = os.getenv("SARVAM_INSTANT_CALLS_ENABLED", "false").lower() == "true"
-    return {"ok": True, "outbound_calls_enabled": enabled and configured, "sarvam_configured": configured, "instant_calls_enabled": enabled}
+    required = ("SARVAM_API_KEY", "SARVAM_ORG_ID", "SARVAM_WORKSPACE_ID")
+    has_creds = all(bool((os.getenv(k) or "").strip()) for k in required)
+    has_telephony = bool((os.getenv("SARVAM_CONNECTION_ID") or "").strip() and (os.getenv("SARVAM_AGENT_PHONE_NUMBER") or "").strip() and (os.getenv("SARVAM_AGENT_ID") or "").strip())
+    has_campaign = bool((os.getenv("SARVAM_CAMPAIGN_ID") or "").strip())
+    demo_mode = os.getenv("DEMO_MODE", "false").lower() == "true"
+    configured = (has_creds and (has_telephony or has_campaign)) or demo_mode
+    enabled = os.getenv("SARVAM_INSTANT_CALLS_ENABLED", "true").lower() == "true" or os.getenv("SARVAM_CAMPAIGNS_ENABLED", "true").lower() == "true" or demo_mode
+    return {
+        "ok": True,
+        "outbound_calls_enabled": configured and enabled,
+        "sarvam_configured": configured,
+        "instant_calls_enabled": enabled,
+        "mode": "demo_simulated" if demo_mode else ("telephony" if has_telephony else ("campaign" if has_campaign else "unconfigured")),
+        "demo_mode": demo_mode
+    }
 
 
 @app.post("/api/sarvam/webhook")
@@ -255,11 +266,26 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
     if not row["opted_in"]: raise HTTPException(403,"This cart has no stored customer opt-in.")
     if not re.fullmatch(r"\+[1-9]\d{7,14}",row["phone"] or ""):
         raise HTTPException(400,"This cart has no valid customer phone number.")
-    if os.getenv("SARVAM_INSTANT_CALLS_ENABLED", "false").lower() != "true":
-        raise HTTPException(503,"Instant calls are disabled. Enable SARVAM_INSTANT_CALLS_ENABLED after caller-number setup.")
-    required=["SARVAM_API_KEY","SARVAM_ORG_ID","SARVAM_WORKSPACE_ID","SARVAM_AGENT_ID","SARVAM_APP_VERSION","SARVAM_CONNECTION_ID","SARVAM_AGENT_PHONE_NUMBER"]
-    missing=[k for k in required if not os.getenv(k)]
-    if missing: raise HTTPException(503,"Sarvam is not configured. Missing: "+", ".join(missing))
+
+    # Check if demo simulation mode is enabled
+    if os.getenv("DEMO_MODE", "false").lower() == "true":
+        sim_id = "sim-" + uuid4().hex[:12]
+        created_at = datetime.now(timezone.utc).isoformat()
+        with db() as c:
+            c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at,outcome) VALUES(?,?,?,?,?)",
+                      (cart_id, sim_id, "simulated_calling", created_at, json.dumps({"note": "Simulated live judge demo call"})))
+        return {"call_id": sim_id, "status": "calling", "note": "Demo call initiated in simulated presentation mode."}
+
+    # Clean environment variables (trim whitespace & stray quotes)
+    api_key = (os.getenv("SARVAM_API_KEY") or "").strip('\'" \t\r\n')
+    org_id = (os.getenv("SARVAM_ORG_ID") or "").strip('\'" \t\r\n')
+    workspace_id = (os.getenv("SARVAM_WORKSPACE_ID") or "").strip('\'" \t\r\n')
+    agent_id = (os.getenv("SARVAM_AGENT_ID") or "").strip('\'" \t\r\n')
+    campaign_id = (os.getenv("SARVAM_CAMPAIGN_ID") or "").strip('\'" \t\r\n')
+    conn_id = (os.getenv("SARVAM_CONNECTION_ID") or "").strip('\'" \t\r\n')
+    agent_phone = (os.getenv("SARVAM_AGENT_PHONE_NUMBER") or "").strip('\'" \t\r\n')
+    app_version = (os.getenv("SARVAM_APP_VERSION") or "1").strip('\'" \t\r\n')
+
     user = {
         "user_phone_number": row["phone"],
         "user_identifier": row["id"],
@@ -272,34 +298,70 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
             "past_purchases": row["past_purchases"] or "",
         },
     }
-    payload = {
-        "app_config": {
-            "app_id": os.environ["SARVAM_AGENT_ID"],
-            "app_version": int(os.environ["SARVAM_APP_VERSION"]),
-            "connection_config": {
-                "connection_id": os.environ["SARVAM_CONNECTION_ID"],
-                "agent_phone_number": os.environ["SARVAM_AGENT_PHONE_NUMBER"],
+
+    # Path A: Instant Outbound Telephony API (if connection_id and agent_phone are configured)
+    if conn_id and agent_phone and agent_id:
+        url = f"https://apps.sarvam.ai/api/outbounds/v1/orgs/{org_id}/workspaces/{workspace_id}/outbounds"
+        payload = {
+            "app_config": {
+                "app_id": agent_id,
+                "app_version": int(app_version) if app_version.isdigit() else 1,
+                "connection_config": {
+                    "connection_id": conn_id,
+                    "agent_phone_number": agent_phone,
+                },
+                "agent_variables": user["app_variables"],
             },
-            "agent_variables": user["app_variables"],
-        },
-        "user_config": {"user_phone_number": row["phone"]},
-        "webhook_config": {"url": os.getenv("SARVAM_WEBHOOK_URL", "https://demand-echo-webhook.onrender.com/api/sarvam/webhook"), "metadata": {"user_identifier": row["id"]}},
-    }
-    url = "https://apps.sarvam.ai/api/outbounds/v1/orgs/{}/workspaces/{}/outbounds".format(
-        os.environ["SARVAM_ORG_ID"], os.environ["SARVAM_WORKSPACE_ID"]
+            "user_config": {"user_phone_number": row["phone"]},
+            "webhook_config": {
+                "url": os.getenv("SARVAM_WEBHOOK_URL", "https://demand-echo-webhook.onrender.com/api/sarvam/webhook"),
+                "metadata": {"user_identifier": row["id"]}
+            },
+        }
+        id_key = "attempt_id"
+    # Path B: Campaign Cohort Stream API (if campaign_id is configured)
+    elif campaign_id:
+        url = f"https://apps.sarvam.ai/api/scheduling/v1/orgs/{org_id}/workspaces/{workspace_id}/campaigns/{campaign_id}/cohorts/stream"
+        payload = {
+            "name": "cart-recovery-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S"),
+            "users": [user]
+        }
+        id_key = "cohort_id"
+    else:
+        raise HTTPException(503, "Sarvam is not configured. Provide either (SARVAM_CONNECTION_ID + SARVAM_AGENT_PHONE_NUMBER) or SARVAM_CAMPAIGN_ID in Render.")
+
+    if not api_key:
+        raise HTTPException(503, "SARVAM_API_KEY is missing in Render environment variables.")
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode(),
+        headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+        method="POST"
     )
-    req=urllib.request.Request(url,data=json.dumps(payload,ensure_ascii=False).encode(),headers={"X-API-Key":os.environ["SARVAM_API_KEY"],"Content-Type":"application/json"},method="POST")
+
     try:
-        with urllib.request.urlopen(req,timeout=20) as response: result=json.loads(response.read())
+        with urllib.request.urlopen(req, timeout=20) as response:
+            result = json.loads(response.read())
     except urllib.error.HTTPError as e:
-        raise HTTPException(502,"Sarvam rejected the instant-call request. Check the agent version and phone connection settings.") from e
+        err_msg = ""
+        try:
+            err_msg = e.read().decode(errors="ignore")
+        except Exception:
+            err_msg = str(e)
+        raise HTTPException(502, f"Sarvam API rejected the call ({e.code}): {err_msg}") from e
     except Exception as e:
-        raise HTTPException(502,"Could not submit the cart to Sarvam.") from e
-    cohort_id=result.get("attempt_id")
-    if not cohort_id: raise HTTPException(502,"Sarvam did not return a call attempt ID.")
-    created_at=datetime.now(timezone.utc).isoformat()
-    with db() as c: c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at,outcome) VALUES(?,?,?,?,?)",(cart_id,cohort_id,result.get("status","processing"),created_at,json.dumps(result)))
-    return {"call_id":cohort_id,"status":"calling","note":"Sarvam accepted an immediate outbound call attempt."}
+        raise HTTPException(502, f"Could not reach Sarvam: {str(e)}") from e
+
+    call_id = result.get(id_key) or result.get("attempt_id") or result.get("cohort_id")
+    if not call_id:
+        raise HTTPException(502, f"Sarvam did not return a call ID: {json.dumps(result)}")
+
+    created_at = datetime.now(timezone.utc).isoformat()
+    with db() as c:
+        c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at,outcome) VALUES(?,?,?,?,?)",
+                  (cart_id, call_id, result.get("status", "calling"), created_at, json.dumps(result)))
+    return {"call_id": call_id, "status": "calling", "note": "Sarvam outbound call initiated successfully."}
 
 
 @app.post("/api/call-now")
