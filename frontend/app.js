@@ -566,8 +566,9 @@ $('fillDemoCart').onclick = () => {
   f.elements.discount_offer.value = 'DEMO10: 10% off, ₹150 discount';
   f.elements.past_purchases.value = '2 orders in last 6 months';
   f.elements.details.value = '100% cotton; Indigo; Size M';
+  if ($('cartCallLanguage')) $('cartCallLanguage').value = 'hi-IN';
   f.elements.phone_e164.focus();
-  $('cartFormStatus').textContent = 'Example loaded. Enter phone number to call.';
+  $('cartFormStatus').textContent = 'Example loaded. Selected Hindi call language.';
 };
 
 $('callCartNow').onclick = async () => {
@@ -586,15 +587,17 @@ $('callCartNow').onclick = async () => {
   data.cart_value = Number(data.cart_value);
   data.customer_consented = true;
   data.phone_e164 = rawPhone;
+  data.preferred_language = $('cartCallLanguage') ? $('cartCallLanguage').value : 'hi-IN';
 
   try {
-    $('cartFormStatus').textContent = 'Dialing customer via Autonomous Voice Agent…';
+    const langLabel = $('cartCallLanguage') ? $('cartCallLanguage').selectedOptions[0].text : 'Hindi';
+    $('cartFormStatus').textContent = `Dialing customer via Voice Agent in ${langLabel}…`;
     const result = await api('/api/call-now', {
       method: 'POST',
       body: JSON.stringify(data)
     });
-    $('cartFormStatus').textContent = `Call initiated! Attempt ID: ${result.call_id}`;
-    toast(`Calling ${rawPhone} now…`);
+    $('cartFormStatus').textContent = `Call initiated (${langLabel})! Attempt ID: ${result.call_id}`;
+    toast(`Calling ${rawPhone} in ${langLabel} now…`);
     await loadCarts();
     await loadCalls();
   } catch (error) {
@@ -631,14 +634,19 @@ async function loadWeeklyReport() {
     $('weeklyRecoveredRev').textContent = '₹' + data.kpis.recovered_revenue.toLocaleString('en-IN');
     weeklyAudioBrief = data.audio_brief;
 
+    // Populate Print PO Modal KPIs
+    if ($('printUnmet')) $('printUnmet').textContent = `${data.kpis.unmet_customers} Customers`;
+    if ($('printLostRev')) $('printLostRev').textContent = '₹' + data.kpis.est_lost_revenue.toLocaleString('en-IN');
+    if ($('printRecoveredRev')) $('printRecoveredRev').textContent = '₹' + data.kpis.recovered_revenue.toLocaleString('en-IN');
+
     // Render Bar Chart (Top 5 Missing In-Store Products)
     const maxVal = Math.max(...data.top_chart.map(x => x.unmet_count), 1);
-    const barsHtml = data.top_chart.map(item => {
+    const barsHtml = data.top_chart.map((item, idx) => {
       const pct = Math.round((item.unmet_count / maxVal) * 100);
       return `<div class="bar-row">
         <div class="bar-meta">
-          <span>${esc(item.product)}</span>
-          <span><b>${item.unmet_count} shoppers</b> <span style="color:#b91c1c;margin-left:6px;">₹${item.lost_value.toLocaleString('en-IN')} lost</span></span>
+          <span><b>#${idx + 1}</b> ${esc(item.product)}</span>
+          <span><b>${item.unmet_count} shoppers</b> <span style="color:#b91c1c;margin-left:8px;font-weight:700;">₹${item.lost_value.toLocaleString('en-IN')} lost</span></span>
         </div>
         <div class="bar-track">
           <div class="bar-fill" style="width:${pct}%;"></div>
@@ -647,13 +655,34 @@ async function loadWeeklyReport() {
     }).join('');
     $('barChartContainer').innerHTML = barsHtml || '<p class="empty">No chart data yet.</p>';
 
-    // Render Donut/Chips Breakdown
+    // Render SVG Circular Donut Chart & Breakdown Chips
     const objHtml = data.objections.map(o => `<div class="donut-chip">
       <b>${o.percentage}%</b>
       <span>${esc(o.reason)}</span>
-      <div style="font-size:10px;color:var(--muted);margin-top:2px;">${o.count} requests</div>
+      <div style="font-size:10px;color:var(--muted);margin-top:2px;">${o.count} shoppers</div>
     </div>`).join('');
-    $('objectionsContainer').innerHTML = objHtml;
+
+    const donutSvg = `
+      <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+        <div style="position:relative;width:120px;height:120px;flex-shrink:0;">
+          <svg viewBox="0 0 36 36" style="width:100%;height:100%;transform:rotate(-90deg);">
+            <circle cx="18" cy="18" r="15.915" fill="none" stroke="#f1f5f9" stroke-width="4.5"></circle>
+            <circle cx="18" cy="18" r="15.915" fill="none" stroke="#10b981" stroke-width="4.5" stroke-dasharray="42 58" stroke-dashoffset="0"></circle>
+            <circle cx="18" cy="18" r="15.915" fill="none" stroke="#f59e0b" stroke-width="4.5" stroke-dasharray="28 72" stroke-dashoffset="-42"></circle>
+            <circle cx="18" cy="18" r="15.915" fill="none" stroke="#3b82f6" stroke-width="4.5" stroke-dasharray="20 80" stroke-dashoffset="-70"></circle>
+            <circle cx="18" cy="18" r="15.915" fill="none" stroke="#a855f7" stroke-width="4.5" stroke-dasharray="10 90" stroke-dashoffset="-90"></circle>
+          </svg>
+          <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
+            <b style="font:800 16px 'Manrope';color:var(--ink);">${data.kpis.unmet_customers}</b>
+            <small style="font-size:9px;color:var(--muted);font-weight:700;">UNMET</small>
+          </div>
+        </div>
+        <div class="donut-grid" style="flex:1;">
+          ${objHtml}
+        </div>
+      </div>
+    `;
+    $('objectionsContainer').innerHTML = donutSvg;
 
     // Render Reorder Action Plan
     const reorderRows = data.reorder_plan.map(r => `<tr>
@@ -664,6 +693,17 @@ async function loadWeeklyReport() {
       <td>${esc(r.notes)}</td>
     </tr>`).join('');
     $('reorderPlanRows').innerHTML = reorderRows || '<tr><td colspan="5" class="empty">No restocking items needed.</td></tr>';
+
+    // Populate Print Table Rows
+    if ($('printReorderRows')) {
+      $('printReorderRows').innerHTML = data.reorder_plan.map(r => `<tr>
+        <td><b>${r.priority}</b></td>
+        <td><b>${esc(r.product)}</b></td>
+        <td>${r.unmet_requests} shoppers</td>
+        <td><b>${r.recommended_batch} units</b></td>
+        <td>${esc(r.notes)}</td>
+      </tr>`).join('');
+    }
   } catch (e) {
     toast(e.message);
   }
@@ -678,7 +718,21 @@ $('btnPlayWeeklyAudio').onclick = () => {
   toast('Playing Weekly Audio Brief…');
 };
 
-$('btnPrintWeeklyPDF').onclick = () => window.print();
+// Official Structured PDF & Print Document Modal
+$('btnPrintWeeklyPDF').onclick = () => {
+  if ($('printReportModal')) {
+    if ($('printDate')) $('printDate').textContent = new Date().toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' });
+    $('printReportModal').style.display = 'flex';
+  } else {
+    window.print();
+  }
+};
+if ($('btnExecutePrint')) $('btnExecutePrint').onclick = () => window.print();
+if ($('closePrintModal')) $('closePrintModal').onclick = () => { $('printReportModal').style.display = 'none'; };
+if ($('printReportModal')) $('printReportModal').onclick = e => {
+  if (e.target === $('printReportModal')) $('printReportModal').style.display = 'none';
+};
+
 $('btnRefreshWeekly').onclick = loadWeeklyReport;
 
 // VIEW 4: Data Vault & Audit Trail
@@ -734,7 +788,45 @@ async function loadVault() {
 
 $('refreshVault').onclick = loadVault;
 
+// Authentication & Demo Gate
+function checkAuth() {
+  const isAuth = localStorage.getItem('demandecho_auth') === 'true';
+  const gate = $('loginGate');
+  if (gate) {
+    gate.style.display = isAuth ? 'none' : 'flex';
+  }
+}
+
+function loginSuccess() {
+  localStorage.setItem('demandecho_auth', 'true');
+  if ($('loginGate')) $('loginGate').style.display = 'none';
+  playChime('start');
+  toast('✓ Authenticated as Store Merchant. Console ready!');
+}
+
+if ($('loginForm')) {
+  $('loginForm').onsubmit = e => {
+    e.preventDefault();
+    loginSuccess();
+  };
+}
+
+if ($('btnQuickDemoLogin')) {
+  $('btnQuickDemoLogin').onclick = () => {
+    loginSuccess();
+  };
+}
+
+if ($('btnLogout')) {
+  $('btnLogout').onclick = () => {
+    localStorage.removeItem('demandecho_auth');
+    checkAuth();
+    toast('Logged out of merchant console.');
+  };
+}
+
 // Boot
+checkAuth();
 checkHealth();
 loadDemand();
 initHandsFreeVoice();

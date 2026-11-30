@@ -119,10 +119,12 @@ class CartCreateIn(BaseModel):
     details: str = Field(default="", max_length=500)
     discount_offer: str = Field(default="", max_length=200)
     past_purchases: str = Field(default="", max_length=300)
+    preferred_language: str = Field(default="hi-IN", max_length=50)
 
 
 class InstantCartCallIn(CartCreateIn):
     customer_consented: bool
+    preferred_language: str = Field(default="hi-IN", max_length=50)
 
 
 def normalize_phone(phone: str) -> str:
@@ -312,7 +314,7 @@ def update_cart_phone(cart_id: str, data: CartPhoneIn):
 
 
 @app.post("/api/calls/{cart_id}")
-def start_outbound_call(cart_id: str, consent: ConsentIn):
+def start_outbound_call(cart_id: str, consent: ConsentIn, preferred_lang: str = "hi-IN"):
     if not consent.recipient_confirmed_opt_in or not consent.merchant_authorized:
         raise HTTPException(403,"A confirmed customer opt-in and merchant authorization are required.")
     with db() as c: row=c.execute("SELECT * FROM carts WHERE id=?",(cart_id,)).fetchone()
@@ -351,6 +353,7 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
             "cart_value": str(row["price"]),
             "discount_offer": row["approved_offer"] or "",
             "past_purchases": row["past_purchases"] or "",
+            "preferred_language": preferred_lang,
         },
     }
 
@@ -431,7 +434,7 @@ def create_and_call_now(data: InstantCartCallIn):
     ))
     cart_id = created["cart_id"]
     record_cart_consent(cart_id, ConsentRecordIn(recipient_confirmed_opt_in=True))
-    result = start_outbound_call(cart_id, ConsentIn(recipient_confirmed_opt_in=True, merchant_authorized=True))
+    result = start_outbound_call(cart_id, ConsentIn(recipient_confirmed_opt_in=True, merchant_authorized=True), preferred_lang=data.preferred_language)
     return {**result, "cart_id": cart_id, "status": "call_started"}
 
 

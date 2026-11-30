@@ -15,6 +15,8 @@
   --amber: #f59e0b;
   --amber-dark: #b45309;
   --amber-light: #fef3c7;
+  --gold: #d97706;
+  --gold-accent: #f59e0b;
   --rose: #ef4444;
   --rose-light: #fef2f2;
 }
@@ -814,4 +816,253 @@ tr:last-child td { border-bottom: 0; }
   justify-content: space-between;
   align-items: center;
   background: #f8fafc;
+}
+
+/* Enhanced Buttons & Gold Accents */
+.button {
+  min-height: 44px;
+  padding: 11px 18px;
+  font-size: 13px;
+  border-radius: 9px;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(31, 109, 67, 0.25);
+}
+.button.gold {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+  border: 0;
+  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.25);
+}
+.button.gold:hover {
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.35);
+}
+
+/* Login Gate Modal */
+.login-gate {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 50% 20%, #173827 0%, #08170f 100%);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.login-modal-card {
+  background: #ffffff;
+  width: 100%;
+  max-width: 480px;
+  border-radius: 18px;
+  padding: 32px 30px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  animation: slideUp 0.3s ease;
+}
+.login-badge-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.logo-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #10b981 0%, #047857 100%);
+  color: white;
+  display: grid;
+  place-items: center;
+  font: 800 24px 'Manrope';
+}
+.demo-cred-box {
+  background: #fefce8;
+  border: 1.5px dashed #fde047;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+.cred-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.cred-row span { color: #854d0e; font-weight: 500; }
+.cred-row code {
+  background: #ffffff;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid #fef08a;
+  font: 700 12px 'DM Mono', monospace;
+  color: #713f12;
+}
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.login-form label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  display: grid;
+  gap: 6px;
+}
+.login-form input {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  background: #f8fafc;
+  color: var(--ink);
+}
+.login-form input:focus {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(31, 109, 67, 0.15);
+  background: #ffffff;
+}
+
+/* Executive Loss Prevention Diagnostic Cards */
+.insight-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  transition: all 0.2s ease;
+}
+.insight-card:hover {
+  border-color: #cbd5e1;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.05);
+}
+.insight-pill {
+  font: 700 9px 'DM Mono', monospace;
+  padding: 4px 8px;
+  border-radius: 5px;
+  letter-spacing: 0.5px;
+  display: inline-block;
+}
+
+/* Printable Official PO Document */
+.print-card {
+  max-width: 900px;
+}
+.print-document {
+  padding: 24px 30px;
+  background: #ffffff;
+  max-height: 75vh;
+  overflow-y: auto;
+}
+.doc-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  background: #f8fafc;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+.doc-kpi-col span {
+  display: block;
+  font: 700 9px 'DM Mono', monospace;
+  color: #64748b;
+  margin-bottom: 3px;
+}
+.doc-kpi-col b {
+  font: 700 16px 'Manrope', sans-serif;
+  color: var(--ink);
+}
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-bottom: 20px;
+}
+.doc-table th {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  padding: 9px 12px;
+  text-align: left;
+  font: 700 10px 'DM Mono', monospace;
+  color: #334155;
+}
+.doc-table td {
+  border: 1px solid #e2e8f0;
+  padding: 10px 12px;
+  color: #1e293b;
+}
+.doc-signature {
+  margin-top: 36px;
+  padding-top: 20px;
+  border-top: 1px solid #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+}
+.doc-signature span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  display: block;
+  margin-bottom: 30px;
+}
+.sig-line {
+  width: 220px;
+  border-bottom: 1.5px dashed #64748b;
+}
+
+/* Clean Print Media Styles */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printReportModal, #printReportModal * {
+    visibility: visible;
+  }
+  #printReportModal {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: block !important;
+    backdrop-filter: none !important;
+    z-index: 99999 !important;
+  }
+  .print-card {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-document {
+    padding: 20px 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
 }

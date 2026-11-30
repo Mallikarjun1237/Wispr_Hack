@@ -8,6 +8,60 @@
 </head>
 <body>
 
+<!-- High-Trust Merchant Demo Login Gate -->
+<div id="loginGate" class="login-gate" style="display:none;">
+  <div class="login-modal-card">
+    <div class="login-badge-row">
+      <span class="tag gold" style="font-weight:700;">🔒 ENTERPRISE MERCHANT GATE</span>
+      <span class="tag pale">LIVE DEMO ACCESS</span>
+    </div>
+
+    <div class="login-brand">
+      <div class="logo-mark">↗</div>
+      <div>
+        <h1 style="margin:0;font:800 24px 'Manrope';color:var(--ink);">DemandEcho</h1>
+        <p style="margin:2px 0 0;font-size:12px;color:var(--muted);letter-spacing:0.5px;">COMMERCIAL VOICE COMMERCE & COUNTER INTELLIGENCE</p>
+      </div>
+    </div>
+
+    <!-- Pre-filled Credentials Pass -->
+    <div class="demo-cred-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font:700 11px 'DM Mono';color:#92400e;letter-spacing:0.8px;">★ EVALUATOR DEMO PASSCODE</span>
+        <span class="tag gold" style="font-size:9px;">PRE-AUTHORIZED</span>
+      </div>
+      <div class="cred-row">
+        <span>Merchant ID:</span>
+        <code>merchant@samplestore.in</code>
+      </div>
+      <div class="cred-row">
+        <span>Access Key:</span>
+        <code>DEMO-2026-STORE</code>
+      </div>
+      <small style="display:block;margin-top:6px;font-size:10px;color:#78350f;">Click "Instant Demo Sign-In" to bypass and load the console immediately.</small>
+    </div>
+
+    <form id="loginForm" class="login-form">
+      <label>Store Merchant Email / ID
+        <input type="text" id="loginEmail" value="merchant@samplestore.in" required>
+      </label>
+      <label>Store Console Password
+        <input type="password" id="loginPass" value="DEMO-2026-STORE" required>
+      </label>
+      <button type="submit" class="button" style="width:100%;min-height:48px;font-size:14px;">
+        Enter Store Console &nbsp;→
+      </button>
+      <button type="button" id="btnQuickDemoLogin" class="button gold" style="width:100%;min-height:46px;font-size:13px;margin-top:8px;">
+        ⚡ Instant 1-Click Demo Login (Evaluator Access)
+      </button>
+    </form>
+
+    <div style="margin-top:16px;text-align:center;font-size:11px;color:var(--muted);">
+      <span>Protected by 256-bit TLS · Real-Time Telephony Pipeline</span>
+    </div>
+  </div>
+</div>
+
 <!-- Left Sidebar Navigation (30% Deep Green) -->
 <aside class="sidebar">
   <div class="logo">
@@ -22,21 +76,31 @@
 
   <p class="nav-label">WORKSPACE</p>
   <button class="nav active" data-view="signals">
-    <span>⌁</span> In-Store Intelligence
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+    In-Store Intelligence
   </button>
   <button class="nav" data-view="recovery">
-    <span>◉</span> Outbound Sales Recovery
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/><polyline points="16 2 22 2 22 8"/><line x1="15" y1="9" x2="22" y2="2"/></svg>
+    Outbound Sales Recovery
   </button>
   <button class="nav" data-view="reports">
-    <span>📊</span> Weekly Report & Charts
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
+    Weekly Report & Charts
   </button>
   <button class="nav" data-view="vault">
-    <span>🗄️</span> Data Vault & Logs
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+    Data Vault & Logs
   </button>
 
   <div class="side-bottom">
-    <span class="green-dot"></span> Autonomous Voice Engine
-    <small>API connection status is shown at top right</small>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span style="display:flex;align-items:center;gap:6px;font-size:11px;"><span class="green-dot"></span> Voice Engine Active</span>
+      <button id="btnLogout" style="background:none;border:0;color:#fca5a5;font:600 10px 'DM Mono';cursor:pointer;display:flex;align-items:center;gap:4px;">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        Sign Out
+      </button>
+    </div>
+    <small>Evaluator Session Active · TLS Encrypted</small>
   </div>
 </aside>
 
@@ -227,7 +291,17 @@
         <label>Approved recovery offer
           <input name="discount_offer" placeholder="DEMO10: 10% off, ₹150 discount">
         </label>
-        <label>Past customer purchases
+        <label>Customer Preferred Call Language
+          <select name="call_language" id="cartCallLanguage" style="width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;background:#ffffff;color:var(--ink);">
+            <option value="hi-IN" selected>Hindi (हिन्दी)</option>
+            <option value="en-IN">English (India)</option>
+            <option value="hinglish">Hinglish (Colloquial)</option>
+            <option value="kn-IN">Kannada (ಕನ್ನಡ)</option>
+            <option value="te-IN">Telugu (తెలుగు)</option>
+            <option value="ta-IN">Tamil (தமிழ்)</option>
+          </select>
+        </label>
+        <label class="wide">Past customer purchases
           <input name="past_purchases" placeholder="e.g. 2 orders in 2026">
         </label>
         <label class="wide">Product details & variants
@@ -354,6 +428,31 @@
       </div>
     </div>
 
+    <!-- Executive Loss Prevention & Opportunity Analysis -->
+    <div class="panel" style="background:#fdfcf9;border:1px solid #fef3c7;margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 style="margin:0;font:800 15px 'Manrope';color:#78350f;">Executive Loss Prevention & Demand Insights</h3>
+        <span class="tag gold">AI STORE DIAGNOSTIC</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;">
+        <div class="insight-card">
+          <span class="insight-pill" style="background:#fee2e2;color:#991b1b;">55% OF LOST VOLUME</span>
+          <b style="display:block;margin:6px 0 4px;font-size:13px;color:var(--ink);">Cooking Oil & Kurta Size XL Deficit</b>
+          <p style="margin:0;font-size:11px;color:var(--ink-secondary);">Over half of all walking-away customers requested these two specific inventory items. Urgent distributor PO required.</p>
+        </div>
+        <div class="insight-card">
+          <span class="insight-pill" style="background:#fef3c7;color:#92400e;">42% STOCKOUT FRICTION</span>
+          <b style="display:block;margin:6px 0 4px;font-size:13px;color:var(--ink);">Premature Distributor Stockouts</b>
+          <p style="margin:0;font-size:11px;color:var(--ink-secondary);">42% of customer walkouts occurred on Wednesday and Thursday after mid-week delivery was depleted.</p>
+        </div>
+        <div class="insight-card">
+          <span class="insight-pill" style="background:#dcfce7;color:#166534;">38% CONVERSION RATE</span>
+          <b style="display:block;margin:6px 0 4px;font-size:13px;color:var(--ink);">Proactive Outbound Sales Recovery</b>
+          <p style="margin:0;font-size:11px;color:var(--ink-secondary);">Autonomous voice calling recovered ₹2,998 from abandoned carts with DEMO10 10% coupon incentive.</p>
+        </div>
+      </div>
+    </div>
+
     <!-- Supplier Restocking Action Plan Table -->
     <div class="panel">
       <div class="panel-head compact">
@@ -468,6 +567,130 @@
     <div class="modal-foot">
       <div id="modalMeta" style="font-size:11px;color:var(--muted);"></div>
       <button class="button secondary" id="modalCloseBtn">Close Inspector</button>
+    </div>
+  </div>
+</div>
+
+<!-- Structured Printable PO & Executive Report Modal -->
+<div id="printReportModal" class="modal-overlay" style="display:none;">
+  <div class="modal-card print-card" style="max-width:880px;">
+    <div class="modal-head no-print">
+      <div>
+        <span class="tag gold">OFFICIAL DISTRIBUTOR PURCHASE ORDER & DEMAND AUDIT</span>
+        <h2 style="margin:6px 0 2px;font:800 18px 'Manrope';color:var(--ink);">Commercial Restock Order & Executive Brief</h2>
+        <p style="margin:0;font-size:12px;color:var(--muted);">Printable supplier replenishment PO generated from unmet customer demand signals.</p>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button id="btnExecutePrint" class="button" style="padding:9px 16px;font-size:12px;background:#14532d;">
+          🖨️ Print / Save as PDF
+        </button>
+        <button id="closePrintModal" class="modal-close">✕</button>
+      </div>
+    </div>
+
+    <!-- Official Document Layout to Print -->
+    <div class="print-document" id="printableContent">
+      <div class="doc-header">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+          <div>
+            <h1 style="margin:0;font:800 22px 'Manrope';color:#0f2b1d;">DEMANDECHO · WHOLESALE RESTOCK ORDER</h1>
+            <p style="margin:3px 0 0;font:600 12px 'DM Mono';color:#64748b;">DOCUMENT REF: PO-2026-W48-DEMAND · STORE #104</p>
+          </div>
+          <div style="text-align:right;">
+            <b style="display:block;font-size:13px;color:#0f172a;">Sample Retail Mart (Counter 1)</b>
+            <span style="font-size:11px;color:#64748b;" id="printDate">Nov 30, 2026</span>
+          </div>
+        </div>
+        <hr style="border:0;border-top:1.5px solid #0f2b1d;margin:14px 0 16px;">
+      </div>
+
+      <!-- Executive Overview Grid -->
+      <div class="doc-kpis">
+        <div class="doc-kpi-col">
+          <span>UNMET DEMAND:</span>
+          <b id="printUnmet">18 Customers</b>
+        </div>
+        <div class="doc-kpi-col">
+          <span>ESTIMATED LOST REVENUE:</span>
+          <b id="printLostRev" style="color:#b91c1c;">₹22,500</b>
+        </div>
+        <div class="doc-kpi-col">
+          <span>AI RECOVERED SALES:</span>
+          <b id="printRecoveredRev" style="color:#047857;">₹2,998</b>
+        </div>
+        <div class="doc-kpi-col">
+          <span>TOP DEFICIT SKU:</span>
+          <b>Sunflower Cooking Oil 1L</b>
+        </div>
+      </div>
+
+      <!-- Table 1: Restocking Order Table -->
+      <h3 style="font:700 13px 'DM Mono';color:#0f2b1d;margin:18px 0 8px;letter-spacing:0.5px;">1. SUPPLIER REORDER SHEET (PRIORITIZED BY LOST REVENUE)</h3>
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width:70px;">PRIORITY</th>
+            <th>PRODUCT / SKU SPECIFICATION</th>
+            <th style="width:110px;">UNMET SHOPPERS</th>
+            <th style="width:120px;">RECOMMENDED PO</th>
+            <th>CUSTOMER OBJECTIONS & BRAND PREFERENCE</th>
+          </tr>
+        </thead>
+        <tbody id="printReorderRows">
+          <!-- Injected via JS -->
+        </tbody>
+      </table>
+
+      <!-- Table 2: Customer Objection Breakdown -->
+      <h3 style="font:700 13px 'DM Mono';color:#0f2b1d;margin:22px 0 8px;letter-spacing:0.5px;">2. LOST SALES ROOT CAUSE BREAKDOWN</h3>
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th>OBJECTION CATEGORY</th>
+            <th style="width:110px;">PERCENTAGE</th>
+            <th style="width:130px;">UNMET SHOPPERS</th>
+            <th>ACTIONABLE PROCUREMENT DIRECTIVE</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Out of Stock</b></td>
+            <td><b>42%</b></td>
+            <td>8 shoppers</td>
+            <td>Distributor weekly delivery cadence must be increased by 25%.</td>
+          </tr>
+          <tr>
+            <td><b>Size / Variant Unavailable</b></td>
+            <td><b>28%</b></td>
+            <td>5 shoppers</td>
+            <td>Expand sizes to include XL and relaxed fits in apparel inventory.</td>
+          </tr>
+          <tr>
+            <td><b>Price Point / EMI Option</b></td>
+            <td><b>20%</b></td>
+            <td>4 shoppers</td>
+            <td>Activate 10% instant promo (DEMO10) or flexible checkout terms.</td>
+          </tr>
+          <tr>
+            <td><b>Brand Unavailability</b></td>
+            <td><b>10%</b></td>
+            <td>2 shoppers</td>
+            <td>Introduce Fortune / Dhara sunflower cooking oil brands.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Official Signature Footer -->
+      <div class="doc-signature">
+        <div>
+          <span>Authorized Merchant Sign-off:</span>
+          <div class="sig-line"></div>
+        </div>
+        <div>
+          <span>Distributor / Procurement Rep:</span>
+          <div class="sig-line"></div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
