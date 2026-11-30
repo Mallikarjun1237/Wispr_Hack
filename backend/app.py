@@ -109,6 +109,10 @@ class CartCreateIn(BaseModel):
     past_purchases: str = Field(default="", max_length=300)
 
 
+class InstantCartCallIn(CartCreateIn):
+    customer_consented: bool
+
+
 def extract_signal(text: str):
     """Deterministic fallback for demo capture; only structured fields persist."""
     number_words={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10}
@@ -296,6 +300,22 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
     created_at=datetime.now(timezone.utc).isoformat()
     with db() as c: c.execute("INSERT INTO calls(cart_id,provider_call_id,status,created_at,outcome) VALUES(?,?,?,?,?)",(cart_id,cohort_id,result.get("status","processing"),created_at,json.dumps(result)))
     return {"call_id":cohort_id,"status":"calling","note":"Sarvam accepted an immediate outbound call attempt."}
+
+
+@app.post("/api/call-now")
+def create_and_call_now(data: InstantCartCallIn):
+    if not data.customer_consented:
+        raise HTTPException(403, "Confirm that this customer explicitly agreed to receive this call.")
+    created = create_cart(CartCreateIn(
+        customer_name=data.customer_name, phone_e164=data.phone_e164,
+        product_name=data.product_name, cart_value=data.cart_value,
+        details=data.details, discount_offer=data.discount_offer,
+        past_purchases=data.past_purchases,
+    ))
+    cart_id = created["cart_id"]
+    record_cart_consent(cart_id, ConsentRecordIn(recipient_confirmed_opt_in=True))
+    result = start_outbound_call(cart_id, ConsentIn(recipient_confirmed_opt_in=True, merchant_authorized=True))
+    return {**result, "cart_id": cart_id, "status": "call_started"}
 
 
 @app.get("/api/calls")
