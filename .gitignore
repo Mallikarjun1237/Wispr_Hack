@@ -3,3 +3,11 @@ backend/.env
 data/
 *.db
 __pycache__/
+*.pyc
+output/
+tmp/
+*.pdf
+*pitch*
+*.png
+*.jpg
+*.jpeg
