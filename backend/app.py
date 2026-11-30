@@ -113,6 +113,16 @@ class InstantCartCallIn(CartCreateIn):
     customer_consented: bool
 
 
+def normalize_phone(phone: str) -> str:
+    cleaned = re.sub(r"[\s\-\(\)]", "", (phone or "").strip())
+    if not cleaned.startswith("+"):
+        if len(cleaned) == 10 and cleaned.isdigit():
+            cleaned = "+91" + cleaned
+        elif len(cleaned) == 12 and cleaned.startswith("91") and cleaned.isdigit():
+            cleaned = "+" + cleaned
+    return cleaned
+
+
 def extract_signal(text: str):
     """Deterministic fallback for demo capture; only structured fields persist."""
     number_words={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10}
@@ -210,15 +220,16 @@ def carts():
 
 @app.post("/api/carts")
 def create_cart(data: CartCreateIn):
-    if not re.fullmatch(r"\+[1-9]\d{7,14}", data.phone_e164):
-        raise HTTPException(400, "Enter the phone number in E.164 format, such as +919876543210.")
+    phone = normalize_phone(data.phone_e164)
+    if not re.fullmatch(r"\+[1-9]\d{7,14}", phone):
+        raise HTTPException(400, "Enter a valid phone number, e.g. +919876543210 or 10-digit mobile number.")
     cart_id = "cart-" + uuid4().hex[:10]
     with db() as c:
         c.execute("INSERT INTO carts (id,customer_name,phone,opted_in,product,price,details,alternatives,approved_offer,status,past_purchases) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
-            cart_id, data.customer_name.strip(), data.phone_e164, 0, data.product_name.strip(), data.cart_value,
+            cart_id, data.customer_name.strip(), phone, 0, data.product_name.strip(), data.cart_value,
             data.details.strip(), "[]", data.discount_offer.strip(), "abandoned", data.past_purchases.strip()
         ))
-    return {"cart_id": cart_id, "created": True, "opted_in": False, "message": "Cart saved. Record customer consent before queuing a call."}
+    return {"cart_id": cart_id, "created": True, "opted_in": False, "message": "Cart saved."}
 
 
 @app.get("/api/sarvam/results")
@@ -264,7 +275,8 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
     with db() as c: row=c.execute("SELECT * FROM carts WHERE id=?",(cart_id,)).fetchone()
     if not row: raise HTTPException(404,"Cart not found.")
     if not row["opted_in"]: raise HTTPException(403,"This cart has no stored customer opt-in.")
-    if not re.fullmatch(r"\+[1-9]\d{7,14}",row["phone"] or ""):
+    phone = normalize_phone(row["phone"])
+    if not re.fullmatch(r"\+[1-9]\d{7,14}", phone):
         raise HTTPException(400,"This cart has no valid customer phone number.")
 
     # Check if demo simulation mode is enabled
@@ -287,7 +299,7 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
     app_version = (os.getenv("SARVAM_APP_VERSION") or "1").strip('\'" \t\r\n')
 
     user = {
-        "user_phone_number": row["phone"],
+        "user_phone_number": phone,
         "user_identifier": row["id"],
         "app_variables": {
             "customer_name": row["customer_name"],
@@ -312,7 +324,7 @@ def start_outbound_call(cart_id: str, consent: ConsentIn):
                 },
                 "agent_variables": user["app_variables"],
             },
-            "user_config": {"user_phone_number": row["phone"]},
+            "user_config": {"user_phone_number": phone},
             "webhook_config": {
                 "url": os.getenv("SARVAM_WEBHOOK_URL", "https://demand-echo-webhook.onrender.com/api/sarvam/webhook"),
                 "metadata": {"user_identifier": row["id"]}
