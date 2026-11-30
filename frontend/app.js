@@ -210,8 +210,9 @@ function initHandsFreeVoice() {
       }
 
       if (isStop) {
-        if (isRecordingUtterance && currentSpeechBuffer.length > 0) {
-          saveCapturedUtterance(currentSpeechBuffer.join(' '));
+        const textToSave = currentSpeechBuffer.join(' ').trim() || $('demandText').value.trim();
+        if (textToSave && textToSave.length > 2) {
+          saveCapturedUtterance(textToSave);
         }
         isRecordingUtterance = false;
         playChime('stop');
@@ -226,13 +227,19 @@ function initHandsFreeVoice() {
       }
 
       // Inside recording state: capture store speech notes
-      if (isRecordingUtterance && text.length > 3) {
+      if (isRecordingUtterance && text.length > 2) {
         currentSpeechBuffer.push(text);
         $('demandText').value = currentSpeechBuffer.join(' ');
       }
     }
-    if (interim && isRecordingUtterance) {
-      $('speechState').textContent = `Transcribing live… ${interim}`;
+
+    // Instant Live Telecast of Words while speaking
+    if (isRecordingUtterance) {
+      const liveText = (currentSpeechBuffer.join(' ') + (interim ? ' ' + interim : '')).trim();
+      if (liveText) {
+        $('demandText').value = liveText;
+        $('speechState').textContent = `Transcribing live… ${liveText.slice(-60)}`;
+      }
     }
   };
 
@@ -274,7 +281,24 @@ $('toggleVoiceControl').onclick = () => {
 
 async function saveCapturedUtterance(text) {
   const utterance = text.trim();
-  if (utterance.length < 5) return;
+  if (utterance.length < 3) return;
+
+  // Instant optimistic live update into demand memory table
+  const optimisticRow = `<tr>
+    <td><b>${esc(utterance.slice(0, 36))}</b></td>
+    <td><span class="tag pale">1</span></td>
+    <td>1</td>
+    <td>Voice note</td>
+    <td>Counter</td>
+    <td>${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+  </tr>`;
+  const existingHtml = $('demandRows').innerHTML;
+  if (existingHtml.includes('No demand') || existingHtml.includes('Loading in-store')) {
+    $('demandRows').innerHTML = optimisticRow;
+  } else {
+    $('demandRows').insertAdjacentHTML('afterbegin', optimisticRow);
+  }
+
   try {
     const res = await api('/api/demand', {
       method: 'POST',
@@ -282,9 +306,11 @@ async function saveCapturedUtterance(text) {
     });
     toast(`✓ Recorded demand signal: ${res.product}`);
     $('demandText').value = '';
+    currentSpeechBuffer = [];
     await loadDemand();
   } catch (err) {
     toast(`Capture error: ${err.message}`);
+    await loadDemand();
   }
 }
 
@@ -313,19 +339,37 @@ $('readBrief').onclick = () => {
   toast('Reading Demand Brief aloud…');
 };
 
-// VIEW 1: In-Store Counter Intelligence
+// VIEW 1: In-Store Counter Intelligence (Robust with API Fallback)
 async function loadDemand() {
   try {
-    const [signals, summary] = await Promise.all([
-      api('/api/demand'),
-      api('/api/reports/daily')
-    ]);
+    let signals = [];
+    let summary = {};
+    try {
+      const [sData, sumData] = await Promise.all([
+        api('/api/demand'),
+        api('/api/reports/daily')
+      ]);
+      signals = sData || [];
+      summary = sumData || {};
+    } catch {
+      // Automatic fallback to /api/demand/summary
+      const fallback = await api('/api/demand/summary');
+      signals = fallback.signals || [];
+      summary = {
+        people: fallback.people,
+        top_product: fallback.products && fallback.products[0] ? fallback.products[0].product : '—',
+        top_count: fallback.products && fallback.products[0] ? fallback.products[0].people : 0,
+        signal_count: signals.length,
+        brief_title: `${fallback.people || 0} Unfulfilled Shoppers Today`,
+        brief: `Today's Counter Demand Pulse: ${fallback.people || 0} customer requests recorded.`
+      };
+    }
 
     // KPI Cards
     $('peopleCount').textContent = summary.people || 0;
     $('topProduct').textContent = summary.top_product || '—';
     $('topCount').textContent = summary.top_count ? `${summary.top_count} shoppers requested` : 'No requests yet';
-    $('signalCount').textContent = signals.length;
+    $('signalCount').textContent = summary.signal_count !== undefined ? summary.signal_count : signals.length;
 
     // Daily Brief Card
     $('reportTitle').textContent = summary.brief_title || 'Today’s Counter Demand Pulse';
@@ -333,7 +377,7 @@ async function loadDemand() {
     $('reportPeople').textContent = summary.people || 0;
 
     // Demand Rows
-    if (signals.length === 0) {
+    if (!signals.length) {
       $('demandRows').innerHTML = '<tr><td colspan="6" class="empty">No demand captured yet. Say “Start recording” to capture in-store notes.</td></tr>';
       return;
     }
@@ -347,7 +391,8 @@ async function loadDemand() {
       <td>${new Date(s.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
     </tr>`).join('');
   } catch (e) {
-    toast(e.message);
+    console.error('Demand loading error:', e);
+    $('demandRows').innerHTML = '<tr><td colspan="6" class="empty">Connect to local API or wait for backend wake-up. Say “Start recording” to add notes.</td></tr>';
   }
 }
 

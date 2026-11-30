@@ -216,6 +216,36 @@ def capture_demand(data: DemandIn):
     return {"id": signal_id, "product":record[0], "people":record[1], "quantity":record[2], "preference":record[3], "location":record[4], "captured_at":record[5], "raw_utterance_saved":False}
 
 
+@app.get("/api/demand")
+def list_demand():
+    with db() as c:
+        rows = c.execute("SELECT id,product,people,requested_quantity,preference,location,captured_at FROM demand_signals ORDER BY id DESC LIMIT 50").fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/reports/daily")
+def daily_report():
+    with db() as c:
+        rows = c.execute("SELECT product,SUM(people) people FROM demand_signals GROUP BY product ORDER BY people DESC").fetchall()
+        total_people = c.execute("SELECT COALESCE(SUM(people),0) FROM demand_signals").fetchone()[0]
+        top_product = rows[0]["product"] if rows else None
+        top_count = rows[0]["people"] if rows else 0
+        signals_count = c.execute("SELECT COUNT(*) FROM demand_signals").fetchone()[0]
+
+    brief = (
+        f"Today's Counter Demand Pulse: {total_people} unfulfilled shopper requests captured across {len(rows)} items. "
+        f"Top requested stockout item: {top_product or 'None'} ({top_count} requests)."
+    )
+    return {
+        "people": total_people,
+        "top_product": top_product or "—",
+        "top_count": top_count,
+        "signal_count": signals_count,
+        "brief_title": f"{total_people} Unfulfilled Shoppers Today" if total_people > 0 else "Today's Counter Demand Pulse",
+        "brief": brief
+    }
+
+
 @app.get("/api/demand/summary")
 def demand_summary():
     with db() as c:
